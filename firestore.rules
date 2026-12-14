@@ -1,0 +1,662 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'akashovi251@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOrderVerifiedForAccount(orderId) {
+      return orderId == 'FREE_TRIAL' ||
+        (
+          exists(/databases/$(database)/documents/paymentOrders/$(orderId)) &&
+          get(/databases/$(database)/documents/paymentOrders/$(orderId)).data.paymentStatus == 'verified'
+        );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPrivateKyc(data) {
+      return data.keys().hasAll([
+          'userId', 'fullName', 'country', 'idType', 'idNumber',
+          'defaultPayoutMethod', 'payoutDestination', 'kycStatus', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'email', 'fullName', 'country', 'idType', 'idNumber',
+          'defaultPayoutMethod', 'payoutDestination', 'kycStatus', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 80 &&
+        data.idType in ['NID', 'Passport', 'Driving License'] &&
+        data.idNumber is string && data.idNumber.size() >= 4 && data.idNumber.size() <= 64 &&
+        data.defaultPayoutMethod in ['USDT (BEP20)', 'USDT (TRC20)', 'bKash', 'Nagad', 'Wise', 'Bank Wire'] &&
+        data.payoutDestination is string && data.payoutDestination.size() >= 4 && data.payoutDestination.size() <= 160 &&
+        data.kycStatus in ['unverified', 'pending', 'verified'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFreeTrialClaim(data) {
+      return data.keys().hasAll(['userId', 'accountId', 'claimedAt']) &&
+        data.keys().hasOnly(['userId', 'accountId', 'claimedAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.accountId) &&
+        data.userId == request.auth.uid &&
+        data.claimedAt is timestamp;
+    }
+
+    function isValidUsedPaymentRef(data) {
+      return data.keys().hasAll(['userId', 'orderId', 'gatewayReference', 'paymentMethod', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'orderId', 'gatewayReference', 'paymentMethod', 'createdAt']) &&
+        isValidId(data.userId) &&
+        isValidId(data.orderId) &&
+        isValidId(data.gatewayReference) &&
+        data.gatewayReference.size() >= 4 && data.gatewayReference.size() <= 120 &&
+        data.paymentMethod in ['bKash', 'Nagad', 'USDT (BEP20)', 'Bank Transfer', 'Card / Stripe', 'USDT (TRC20)', 'Wise'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'traderName', 'program', 'accountSize', 'platform',
+          'amountUsd', 'paymentMethod', 'gatewayReference', 'paymentStatus', 'accountId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'traderName', 'program', 'accountSize', 'platform',
+          'amountUsd', 'promoCode', 'paymentMethod', 'gatewayReference', 'paymentStatus', 'accountId', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.traderName is string && data.traderName.size() >= 2 && data.traderName.size() <= 120 &&
+        data.program in ['two-step', 'one-step', 'instant'] &&
+        data.accountSize in [5000, 10000, 25000, 50000, 100000, 200000] &&
+        data.platform in ['MetaTrader 5', 'cTrader', 'Match-Trader'] &&
+        data.amountUsd is number && data.amountUsd >= 1 && data.amountUsd <= 10000 &&
+        (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 32)) &&
+        data.paymentMethod in ['bKash', 'Nagad', 'USDT (BEP20)', 'Bank Transfer', 'Card / Stripe', 'USDT (TRC20)', 'Wise'] &&
+        isValidId(data.gatewayReference) &&
+        data.gatewayReference.size() >= 4 && data.gatewayReference.size() <= 120 &&
+        data.paymentStatus in ['verified', 'pending', 'refunded'] &&
+        isValidId(data.accountId) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFundedAccount(data) {
+      return data.keys().hasAll([
+          'userId', 'accountNumber', 'traderName', 'program', 'stage', 'status', 'platform',
+          'initialBalance', 'balance', 'equity', 'dayStartBalance', 'profitSplitPct',
+          'payoutCadenceDays', 'dailyLossLimitPct', 'maxDrawdownPct', 'minTradingDays',
+          'tradingDaysCount', 'equityHistory', 'orderId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'accountNumber', 'traderName', 'program', 'stage', 'status', 'bookMode', 'platform',
+          'initialBalance', 'balance', 'equity', 'dayStartBalance', 'profitSplitPct',
+          'payoutCadenceDays', 'dailyLossLimitPct', 'maxDrawdownPct', 'profitTargetPct',
+          'minTradingDays', 'tradingDaysCount', 'equityHistory', 'breachReason', 'lockedAt',
+          'orderId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 32 &&
+        data.traderName is string && data.traderName.size() >= 2 && data.traderName.size() <= 120 &&
+        data.program in ['two-step', 'one-step', 'instant', 'free-trial'] &&
+        data.stage in ['Phase 1', 'Phase 2', 'Funded', 'Free Trial'] &&
+        data.status in ['Active', 'Target Met', 'Breached'] &&
+        (!('bookMode' in data) || data.bookMode in ['B-Book', 'A-Book']) &&
+        data.platform in ['MetaTrader 5', 'cTrader', 'Match-Trader'] &&
+        data.initialBalance in [5000, 10000, 25000, 50000, 100000, 200000] &&
+        data.balance is number && data.balance >= 0 && data.balance <= 2000000 &&
+        data.equity is number && data.equity >= 0 && data.equity <= 2000000 &&
+        data.dayStartBalance is number && data.dayStartBalance >= 0 && data.dayStartBalance <= 2000000 &&
+        data.profitSplitPct is number && data.profitSplitPct >= 0 && data.profitSplitPct <= 95 &&
+        data.payoutCadenceDays is number && data.payoutCadenceDays >= 1 && data.payoutCadenceDays <= 30 &&
+        data.dailyLossLimitPct is number && data.dailyLossLimitPct >= 1 && data.dailyLossLimitPct <= 10 &&
+        data.maxDrawdownPct is number && data.maxDrawdownPct >= 2 && data.maxDrawdownPct <= 20 &&
+        (!('profitTargetPct' in data) || data.profitTargetPct == null || (data.profitTargetPct is number && data.profitTargetPct >= 1 && data.profitTargetPct <= 20)) &&
+        data.minTradingDays is number && data.minTradingDays >= 0 && data.minTradingDays <= 30 &&
+        data.tradingDaysCount is number && data.tradingDaysCount >= 0 && data.tradingDaysCount <= 1000 &&
+        data.equityHistory is list && data.equityHistory.size() >= 1 && data.equityHistory.size() <= 100 && data.equityHistory[0] is number &&
+        (!('breachReason' in data) || data.breachReason == null || (data.breachReason is string && data.breachReason.size() <= 200)) &&
+        (!('lockedAt' in data) || data.lockedAt == null || (data.lockedAt is string && data.lockedAt.size() <= 40)) &&
+        isValidId(data.orderId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTradeRecord(data) {
+      return data.keys().hasAll([
+          'userId', 'ticket', 'symbol', 'side', 'lots', 'entryPrice', 'exitPrice',
+          'pnl', 'openedAt', 'closedAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'ticket', 'symbol', 'side', 'lots', 'entryPrice', 'exitPrice',
+          'pnl', 'autoClosed', 'closeReason', 'openedAt', 'closedAt', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.ticket is string && data.ticket.size() >= 3 && data.ticket.size() <= 32 &&
+        data.symbol in ['EUR/USD', 'XAU/USD', 'NAS100', 'GBP/JPY', 'BTC/USD'] &&
+        data.side in ['Buy', 'Sell'] &&
+        data.lots is number && data.lots > 0 && data.lots <= 50 &&
+        data.entryPrice is number && data.entryPrice > 0 &&
+        data.exitPrice is number && data.exitPrice > 0 &&
+        data.pnl is number && data.pnl >= -500000 && data.pnl <= 500000 &&
+        (!('autoClosed' in data) || data.autoClosed is bool) &&
+        (!('closeReason' in data) || data.closeReason == null || (data.closeReason is string && data.closeReason.size() <= 160)) &&
+        data.openedAt is string && data.openedAt.size() <= 40 &&
+        data.closedAt is string && data.closedAt.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPayoutRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'accountId', 'accountNumber', 'traderName', 'amountUsd',
+          'method', 'destination', 'status', 'reference', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'accountId', 'accountNumber', 'traderName', 'amountUsd',
+          'method', 'destination', 'status', 'reference', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        isValidId(data.accountId) &&
+        data.accountNumber is string && data.accountNumber.size() >= 5 && data.accountNumber.size() <= 32 &&
+        data.traderName is string && data.traderName.size() >= 2 && data.traderName.size() <= 120 &&
+        data.amountUsd is number && data.amountUsd >= 50 && data.amountUsd <= 250000 &&
+        data.method in ['USDT (BEP20)', 'USDT (TRC20)', 'bKash', 'Nagad', 'Wise', 'Bank Wire'] &&
+        data.destination is string && data.destination.size() >= 4 && data.destination.size() <= 160 &&
+        data.status in ['Processing', 'Settled', 'Rejected'] &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'userId', 'traderName', 'subject', 'category', 'message',
+          'status', 'adminReply', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'traderName', 'subject', 'category', 'message',
+          'status', 'adminReply', 'aiAutoReply', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.traderName is string && data.traderName.size() >= 2 && data.traderName.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160 &&
+        data.category in ['Payout', 'Payment Gateway', 'Trading Rules', 'Account Reset', 'KYC'] &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 1500 &&
+        data.status in ['Open', 'Resolved'] &&
+        data.adminReply is string && data.adminReply.size() <= 1500 &&
+        (!('aiAutoReply' in data) || (data.aiAutoReply is string && data.aiAutoReply.size() <= 1500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'brandName', 'announcementBn', 'announcementEn',
+          'heroHeadlineBn', 'heroHeadlineEn', 'heroSubheadlineBn', 'heroSubheadlineEn',
+          'footerCopyright', 'allowNewOrders', 'allowFreeTrial',
+          'payoutsEnabled', 'requireKycForPayout',
+          'bkashEnabled', 'bkashNumber', 'nagadEnabled', 'nagadNumber',
+          'binanceEnabled', 'binanceAddress', 'binanceNetwork',
+          'bankEnabled', 'bankName', 'bankAccountName', 'bankAccountNumber',
+          'bdtRate', 'promoCode', 'promoDiscountPct',
+          'programFees', 'programRules', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brandName', 'announcementBn', 'announcementEn',
+          'heroHeadlineBn', 'heroHeadlineEn', 'heroSubheadlineBn', 'heroSubheadlineEn',
+          'footerCopyright', 'allowNewOrders', 'allowFreeTrial',
+          'payoutsEnabled', 'requireKycForPayout',
+          'bkashEnabled', 'bkashNumber', 'nagadEnabled', 'nagadNumber',
+          'binanceEnabled', 'binanceAddress', 'binanceNetwork',
+          'bankEnabled', 'bankName', 'bankAccountName', 'bankAccountNumber',
+          'bdtRate', 'promoCode', 'promoDiscountPct', 'payoutReservePct', 'appDownloadUrl',
+          'programFees', 'programRules', 'updatedAt'
+        ]) &&
+        data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 80 &&
+        data.announcementBn is string && data.announcementBn.size() <= 300 &&
+        data.announcementEn is string && data.announcementEn.size() <= 300 &&
+        data.heroHeadlineBn is string && data.heroHeadlineBn.size() >= 4 && data.heroHeadlineBn.size() <= 240 &&
+        data.heroHeadlineEn is string && data.heroHeadlineEn.size() >= 4 && data.heroHeadlineEn.size() <= 240 &&
+        data.heroSubheadlineBn is string && data.heroSubheadlineBn.size() <= 600 &&
+        data.heroSubheadlineEn is string && data.heroSubheadlineEn.size() <= 600 &&
+        data.footerCopyright is string && data.footerCopyright.size() <= 160 &&
+        data.allowNewOrders is bool &&
+        data.allowFreeTrial is bool &&
+        data.payoutsEnabled is bool &&
+        data.requireKycForPayout is bool &&
+        data.bkashEnabled is bool &&
+        data.bkashNumber is string && data.bkashNumber.size() <= 32 &&
+        data.nagadEnabled is bool &&
+        data.nagadNumber is string && data.nagadNumber.size() <= 32 &&
+        data.binanceEnabled is bool &&
+        data.binanceAddress is string && data.binanceAddress.size() <= 160 &&
+        data.binanceNetwork is string && data.binanceNetwork.size() <= 80 &&
+        data.bankEnabled is bool &&
+        data.bankName is string && data.bankName.size() <= 120 &&
+        data.bankAccountName is string && data.bankAccountName.size() <= 120 &&
+        data.bankAccountNumber is string && data.bankAccountNumber.size() <= 64 &&
+        data.bdtRate is number && data.bdtRate >= 50 && data.bdtRate <= 500 &&
+        data.promoCode is string && data.promoCode.size() <= 32 &&
+        data.promoDiscountPct is number && data.promoDiscountPct >= 0 && data.promoDiscountPct <= 80 &&
+        (!('payoutReservePct' in data) || (data.payoutReservePct is number && data.payoutReservePct >= 10 && data.payoutReservePct <= 90)) &&
+        (!('appDownloadUrl' in data) || (data.appDownloadUrl is string && data.appDownloadUrl.size() <= 500 && (data.appDownloadUrl == '' || data.appDownloadUrl.matches('^https?://.+')))) &&
+        data.programFees is map &&
+        data.programRules is map &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Test Connection Health Check ---
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Admin Global Site CMS Settings ---
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() &&
+        isValidSiteConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+    }
+
+    // --- Admin Markers ---
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+    }
+
+    // --- Admin CollectionGroup Read for KYC Verification Desk ---
+    match /{path=**}/private/{docId} {
+      allow get, list: if isAdmin();
+    }
+
+    // --- Public User Display Profiles (No PII) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+
+      // Private Isolated KYC & Payout Info
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) &&
+          isValidPrivateKyc(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().kycStatus == 'pending' &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isValidPrivateKyc(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().kycStatus == 'pending' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'email', 'fullName', 'country', 'idType', 'idNumber',
+                'defaultPayoutMethod', 'payoutDestination', 'kycStatus', 'updatedAt'
+              ])
+            )
+          );
+      }
+    }
+
+    // --- One-Time Free $10,000 Demo Trial Claim Sentinel ---
+    match /freeTrialClaims/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidFreeTrialClaim(incoming()) &&
+        incoming().claimedAt == request.time &&
+        (!exists(/databases/$(database)/documents/siteSettings/global) ||
+          get(/databases/$(database)/documents/siteSettings/global).data.allowFreeTrial == true) &&
+        existsAfter(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId));
+    }
+
+    // --- Global Deposit Reference Uniqueness Lock (Admin Readable Only) ---
+    match /usedPaymentRefs/{refId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(refId) && refId == refId.upper() && isVerifiedUser() &&
+        isValidUsedPaymentRef(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().gatewayReference.upper() == refId &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/usedPaymentRefs/$(refId)) &&
+        existsAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)) &&
+        getAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)).data.userId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)).data.gatewayReference.upper() == refId;
+    }
+
+    // --- Payment Gateway Orders ---
+    match /paymentOrders/{orderId} {
+      allow get: if isValidId(orderId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(orderId) && isVerifiedUser() &&
+        isValidPaymentOrder(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        // Only BEP20 on-chain 0x... (64-hex) hashes may start Verified; personal MFS & Bank stay strictly Pending
+        (
+          incoming().paymentStatus == 'pending' ||
+          (
+            incoming().paymentStatus == 'verified' &&
+            incoming().paymentMethod == 'USDT (BEP20)' &&
+            incoming().gatewayReference.matches('^0x[a-fA-F0-9]{64}$')
+          )
+        ) &&
+        // Atomic match with fundedAccount & global unique usedPaymentRef
+        existsAfter(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)) &&
+        getAfter(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.orderId == orderId &&
+        getAfter(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.userId == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/usedPaymentRefs/$(incoming().gatewayReference.upper())) &&
+        getAfter(/databases/$(database)/documents/usedPaymentRefs/$(incoming().gatewayReference.upper())).data.orderId == orderId &&
+        // Authoritative fee floor & CMS order-gate validation
+        (
+          (
+            exists(/databases/$(database)/documents/siteSettings/global) &&
+            get(/databases/$(database)/documents/siteSettings/global).data.allowNewOrders == true &&
+            (
+              (
+                !('promoCode' in incoming()) &&
+                incoming().amountUsd >= get(/databases/$(database)/documents/siteSettings/global).data.programFees[incoming().program][string(int(incoming().accountSize))] - 2
+              ) ||
+              (
+                ('promoCode' in incoming()) &&
+                get(/databases/$(database)/documents/siteSettings/global).data.promoCode.size() > 0 &&
+                incoming().promoCode.upper() == get(/databases/$(database)/documents/siteSettings/global).data.promoCode.upper() &&
+                incoming().amountUsd >= (
+                  get(/databases/$(database)/documents/siteSettings/global).data.programFees[incoming().program][string(int(incoming().accountSize))] *
+                  (100 - get(/databases/$(database)/documents/siteSettings/global).data.promoDiscountPct) / 100
+                ) - 2
+              )
+            )
+          ) ||
+          (
+            !exists(/databases/$(database)/documents/siteSettings/global) && (
+              (incoming().accountSize == 5000 && incoming().amountUsd >= 15) ||
+              (incoming().accountSize == 10000 && incoming().amountUsd >= 40) ||
+              (incoming().accountSize == 25000 && incoming().amountUsd >= 100) ||
+              (incoming().accountSize == 50000 && incoming().amountUsd >= 190) ||
+              (incoming().accountSize == 100000 && incoming().amountUsd >= 340) ||
+              (incoming().accountSize == 200000 && incoming().amountUsd >= 650)
+            )
+          )
+        );
+      allow update: if isValidId(orderId) && isAdmin() &&
+        isValidPaymentOrder(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus']);
+    }
+
+    // --- Funded, Evaluation & Free Trial Accounts ---
+    match /fundedAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(accountId) && isVerifiedUser() &&
+        isValidFundedAccount(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'Active' &&
+        (!('bookMode' in incoming()) || incoming().bookMode == 'B-Book') &&
+        incoming().balance == incoming().initialBalance &&
+        incoming().equity == incoming().initialBalance &&
+        incoming().dayStartBalance == incoming().initialBalance &&
+        incoming().tradingDaysCount == 0 &&
+        incoming().equityHistory.size() == 1 &&
+        incoming().equityHistory[0] == incoming().initialBalance &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          // Paid Challenge Creation: atomic & field-bound to matching paymentOrder
+          (
+            incoming().program != 'free-trial' &&
+            (
+              (incoming().program == 'instant' && incoming().stage == 'Funded') ||
+              (incoming().program in ['two-step', 'one-step'] && incoming().stage == 'Phase 1')
+            ) &&
+            incoming().profitSplitPct in [75, 80, 85, 90] &&
+            incoming().payoutCadenceDays in [5, 10] &&
+            incoming().dailyLossLimitPct >= 2 && incoming().dailyLossLimitPct <= 6 &&
+            incoming().maxDrawdownPct >= 4 && incoming().maxDrawdownPct <= 12 &&
+            incoming().minTradingDays >= 1 &&
+            existsAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)) &&
+            getAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)).data.userId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)).data.accountId == accountId &&
+            getAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)).data.program == incoming().program &&
+            getAfter(/databases/$(database)/documents/paymentOrders/$(incoming().orderId)).data.accountSize == incoming().initialBalance &&
+            (
+              !exists(/databases/$(database)/documents/siteSettings/global) ||
+              (
+                incoming().dailyLossLimitPct == get(/databases/$(database)/documents/siteSettings/global).data.programRules[incoming().program].dailyLossPct &&
+                incoming().maxDrawdownPct == get(/databases/$(database)/documents/siteSettings/global).data.programRules[incoming().program].maxDrawdownPct &&
+                incoming().profitTargetPct == get(/databases/$(database)/documents/siteSettings/global).data.programRules[incoming().program].phase1TargetPct &&
+                incoming().minTradingDays == get(/databases/$(database)/documents/siteSettings/global).data.programRules[incoming().program].minTradingDays &&
+                incoming().profitSplitPct in [get(/databases/$(database)/documents/siteSettings/global).data.programRules[incoming().program].baseSplitPct, 90] &&
+                incoming().payoutCadenceDays in [get(/databases/$(database)/documents/siteSettings/global).data.programRules[incoming().program].payoutCadenceDays, 5]
+              )
+            )
+          ) ||
+          // One-Time Free $10,000 Demo Trial: locked parameters & atomic with freeTrialClaims sentinel
+          (
+            incoming().program == 'free-trial' &&
+            incoming().stage == 'Free Trial' &&
+            incoming().initialBalance == 10000 &&
+            incoming().profitSplitPct == 0 &&
+            incoming().dailyLossLimitPct == 5 &&
+            incoming().maxDrawdownPct == 10 &&
+            incoming().profitTargetPct == 8 &&
+            incoming().minTradingDays == 3 &&
+            incoming().orderId == 'FREE_TRIAL' &&
+            !exists(/databases/$(database)/documents/freeTrialClaims/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/freeTrialClaims/$(request.auth.uid))
+          )
+        );
+      allow update: if isValidId(accountId) && isVerifiedUser() &&
+        isValidFundedAccount(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().initialBalance == existing().initialBalance &&
+        incoming().orderId == existing().orderId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status != 'Breached' &&
+            isOrderVerifiedForAccount(existing().orderId) && (
+              // Action 1: Trade Execution & Auto-Rule Breach Lock Sync (Strict profit/target bounds)
+              (
+                incoming().tradingDaysCount >= existing().tradingDaysCount &&
+                incoming().tradingDaysCount <= existing().tradingDaysCount + 1 &&
+                incoming().balance <= existing().balance + (existing().initialBalance * 0.5) &&
+                incoming().balance <= existing().initialBalance * 3 &&
+                (
+                  incoming().status != 'Target Met' ||
+                  (
+                    existing().profitTargetPct != null &&
+                    incoming().balance >= existing().initialBalance + (existing().initialBalance * existing().profitTargetPct) / 100 &&
+                    incoming().tradingDaysCount >= existing().minTradingDays
+                  )
+                ) &&
+                (incoming().status != 'Breached' || ('breachReason' in incoming() && incoming().breachReason is string && incoming().breachReason.size() >= 3)) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'balance', 'equity', 'status', 'tradingDaysCount', 'equityHistory',
+                  'breachReason', 'lockedAt', 'updatedAt'
+                ])
+              ) ||
+              // Action 2: Stage Advancement (Phase 1 -> Phase 2 -> Funded; no stage skipping)
+              (
+                existing().program != 'free-trial' &&
+                existing().stage != 'Funded' &&
+                existing().status == 'Target Met' &&
+                incoming().status == 'Active' &&
+                incoming().balance == existing().initialBalance &&
+                incoming().equity == existing().initialBalance &&
+                incoming().dayStartBalance == existing().initialBalance &&
+                incoming().tradingDaysCount == 0 &&
+                (
+                  (existing().program == 'two-step' && existing().stage == 'Phase 1' && incoming().stage == 'Phase 2' && incoming().profitTargetPct != null && incoming().profitTargetPct >= 1) ||
+                  (existing().program == 'two-step' && existing().stage == 'Phase 2' && incoming().stage == 'Funded' && incoming().profitTargetPct == null) ||
+                  (existing().program == 'one-step' && existing().stage == 'Phase 1' && incoming().stage == 'Funded' && incoming().profitTargetPct == null)
+                ) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'stage', 'status', 'balance', 'equity', 'dayStartBalance',
+                  'profitTargetPct', 'tradingDaysCount', 'equityHistory', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      // Subcollection: Trades (Verified Deposit + Non-Breached + Bounded PnL Gate)
+      match /trades/{tradeId} {
+        allow get: if isValidId(accountId) && isValidId(tradeId) && isVerifiedUser() && (
+          get(/databases/$(database)/documents/fundedAccounts/$(accountId)).data.userId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isVerifiedUser() && (
+          resource.data.userId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if isValidId(accountId) && isValidId(tradeId) && isVerifiedUser() &&
+          isValidTradeRecord(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/fundedAccounts/$(accountId)) &&
+          get(/databases/$(database)/documents/fundedAccounts/$(accountId)).data.userId == request.auth.uid &&
+          get(/databases/$(database)/documents/fundedAccounts/$(accountId)).data.status != 'Breached' &&
+          isOrderVerifiedForAccount(get(/databases/$(database)/documents/fundedAccounts/$(accountId)).data.orderId) &&
+          incoming().pnl <= get(/databases/$(database)/documents/fundedAccounts/$(accountId)).data.initialBalance * 0.5 &&
+          incoming().pnl >= -get(/databases/$(database)/documents/fundedAccounts/$(accountId)).data.initialBalance;
+      }
+    }
+
+    // --- Payout Requests (Settlement & Rejection Strictly Admin-Only) ---
+    match /payoutRequests/{payoutId} {
+      allow get: if isValidId(payoutId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(payoutId) && isVerifiedUser() &&
+        isValidPayoutRequest(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)) &&
+        get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.stage == 'Funded' &&
+        get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.status != 'Breached' && (
+          (
+            isAdmin() &&
+            incoming().userId == get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.userId &&
+            incoming().status in ['Processing', 'Settled']
+          ) ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().status == 'Processing' &&
+            get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.userId == request.auth.uid &&
+            get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.orderId != 'FREE_TRIAL' &&
+            isOrderVerifiedForAccount(get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.orderId) &&
+            get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.balance > get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.initialBalance &&
+            incoming().amountUsd <= (
+              (
+                (get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.balance -
+                  get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.initialBalance) *
+                get(/databases/$(database)/documents/fundedAccounts/$(incoming().accountId)).data.profitSplitPct
+              ) / 100
+            ) + 1 &&
+            (
+              !exists(/databases/$(database)/documents/siteSettings/global) ||
+              (
+                get(/databases/$(database)/documents/siteSettings/global).data.payoutsEnabled == true &&
+                (
+                  get(/databases/$(database)/documents/siteSettings/global).data.requireKycForPayout == false ||
+                  (
+                    exists(/databases/$(database)/documents/users/$(request.auth.uid)/private/kyc) &&
+                    get(/databases/$(database)/documents/users/$(request.auth.uid)/private/kyc).data.kycStatus == 'verified'
+                  )
+                )
+              )
+            )
+          )
+        );
+      allow update: if isValidId(payoutId) && isAdmin() &&
+        isValidPayoutRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().accountId == existing().accountId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reference', 'updatedAt']);
+    }
+
+    // --- Support Tickets ---
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(ticketId) && isVerifiedUser() &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'Open' &&
+        incoming().adminReply == '' &&
+        (!('aiAutoReply' in incoming()) || incoming().aiAutoReply == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(ticketId) && isVerifiedUser() &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'aiAutoReply', 'updatedAt'])
+          ) ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'Open' &&
+            incoming().status == 'Open' &&
+            incoming().adminReply == existing().adminReply &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['aiAutoReply', 'updatedAt'])
+          )
+        );
+    }
+  }
+}

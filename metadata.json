@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Funded",
+  "description": "Institutional proprietary trading firm offering funded evaluation accounts up to $200,000, 90% profit splits, and scaling capital up to $2,000,000.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
