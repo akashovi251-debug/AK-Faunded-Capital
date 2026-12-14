@@ -1,17 +1,10 @@
-# Security Specification — AK Faunded Capital
+# Security Specification — Akash Funded
 
-## 1. Data & Server Security Invariants
-- Every `fundedAccount`, `paymentOrder`, `payoutRequest`, `supportTicket`, `usedPaymentRef`, and `userPrivateKyc` document belongs to an authenticated, email-verified user (`userId == request.auth.uid`).
-- Backend AI endpoints authenticate callers cryptographically via RS256 Firebase ID Tokens (`verifyFirebaseIdToken`) and enforce per-UID/IP sliding-window rate limits:
-  - `/api/ai/supervise-desk` strictly requires verified Admin privileges (`401`/`403`).
-  - `/api/ai/support-reply` and `/api/ai/verify-deposit` strictly require verified signed-in users (`401`).
-  - `/api/ai/verify-deposit` ignores any client-supplied Binance address, loads the authoritative BEP20 wallet and challenge fee schedule directly from Firestore (`siteSettings/global`), and rejects underpriced orders (`400`).
-- Personal MFS (`bKash`, `Nagad`) and `Bank Transfer` deposits can ONLY be created with `paymentStatus == 'pending'` at database level; only verified on-chain `USDT (BEP20)` `0x...` (64 hex) transactions may start as `'verified'` on creation.
-- Every `paymentOrder` must atomically claim a unique uppercase `/usedPaymentRefs/{REF}` sentinel document so the same `TrxID` or `TXID` can never be replayed across different accounts.
-- `paymentOrders.create` validates challenge size `[5000..200000]`, active `allowNewOrders`, promo code match, and authoritative minimum fee from `/siteSettings/global` (or safe tier floor fallback when uninitialized).
-- A paid `fundedAccount` can ONLY be created atomically alongside its matching `paymentOrder` (`userId`, `accountId`, `program`, `accountSize`), with initial `balance == equity == dayStartBalance == initialBalance`, `tradingDaysCount == 0`, strict initial stage (`Funded` for `instant`, `Phase 1` for 1-Step/2-Step), and valid firm risk parameters.
-- A one-time Free `$10,000` Demo Trial account (`program == 'free-trial'`) can ONLY be created atomically alongside `/freeTrialClaims/{uid}` when `/freeTrialClaims/{uid}` did not previously exist and `allowFreeTrial == true`.
-- Trading (`trades.create`, `fundedAccounts.update`) and stage progression are blocked on any paid account whose `paymentOrder` does not have `paymentStatus == 'verified'`, and blocked permanently once `status == 'Breached'` (until Admin reset).
-- Trade balance updates are bounded per execution (`+50% initialBalance` step cap, `3x` max cap), `Target Met` requires balance >= target and `tradingDaysCount >= minTradingDays`, and stage advancement cannot skip `Phase 2` on `two-step` challenges.
-- A `payoutRequest` can ONLY be created by its owner against an active, verified-deposit `Funded` account when `payoutsEnabled == true` (and `kycStatus == 'verified'` if `requireKycForPayout == true`), within available profit-split balance, and can ONLY be settled or rejected by human Admin (who alone adjusts post-payout balance).
-- Global `/siteSettings/global` is publicly readable (`get`) for consistent storefront rendering and strictly writable ONLY by Admin.
+## 1. Data Invariants
+- Every `fundedAccount`, `paymentOrder`, `payoutRequest`, `supportTicket`, and `userPrivateKyc` document belongs to an authenticated, email-verified user (`userId == request.auth.uid`).
+- A one-time Free `$10,000` Demo Trial account (`program == 'free-trial'`) can ONLY be created atomically alongside `/freeTrialClaims/{uid}` if `/freeTrialClaims/{uid}` did not previously exist—mathematically enforcing one free trial per user.
+- A paid `fundedAccount` and its `paymentOrder` can ONLY be created atomically together in the same batch.
+- A `payoutRequest` can ONLY be created against an active (non-breached) `Funded` stage account owned by `request.auth.uid`, and can only be settled/rejected by Admin.
+- A `supportTicket` starts with `status == 'Open'` and `adminReply == ''`; only Admin can reply and resolve tickets.
+- Once a `fundedAccount` reaches `status == 'Breached'` (with `breachReason` and `lockedAt`), terminal state locking prevents further client updates, new trades (`trades` subcollection `create`), or payout requests unless unlocked/reset by Admin.
+- Stage advancement cannot inflate balance or run on already-funded or free-trial accounts; trading-day count can only increment by at most 1 per trade execution.

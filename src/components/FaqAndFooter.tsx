@@ -1,19 +1,16 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { COPY } from '../data/propFirmData';
-import { Language, SiteConfig } from '../types/trading';
-import { PWAInstallButton } from './PWAInstallUI';
+import { Language } from '../types/trading';
 
 interface FaqAndFooterProps {
   lang: Language;
-  siteConfig: SiteConfig;
   onNavigateSection: (id: string) => void;
   onOpenPortal: () => void;
 }
 
 export function FaqAndFooter({
   lang,
-  siteConfig,
   onNavigateSection,
   onOpenPortal,
 }: FaqAndFooterProps) {
@@ -66,7 +63,7 @@ export function FaqAndFooter({
         <div className="max-w-[1200px] mx-auto px-6 py-12 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-8 border-b border-[#1E2633]">
             <div className="text-base font-bold tracking-tight text-[#F1F5F9]">
-              {siteConfig.brandName || t.brandName}
+              {t.brandName}
             </div>
             <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-[#8B98A9]">
               <button
@@ -92,24 +89,11 @@ export function FaqAndFooter({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigateSection('competitions')}
-                className="hover:text-[#F1F5F9] cursor-pointer"
-              >
-                {lang === 'bn' ? 'প্রতিযোগিতা ও পার্টনার' : 'Competitions & Partners'}
-              </button>
-              <button
-                type="button"
                 onClick={onOpenPortal}
                 className="hover:text-emerald-400 cursor-pointer"
               >
                 {t.nav.portal}
               </button>
-              <PWAInstallButton
-                lang={lang}
-                variant="footer"
-                brandName={siteConfig.brandName || t.brandName}
-                appDownloadUrl={siteConfig.appDownloadUrl}
-              />
             </div>
           </div>
 
@@ -117,9 +101,7 @@ export function FaqAndFooter({
             {t.footer.riskNote}
           </p>
 
-          <p className="text-xs text-[#64748B]">
-            {siteConfig.footerCopyright || t.footer.copyright}
-          </p>
+          <p className="text-xs text-[#64748B]">{t.footer.copyright}</p>
         </div>
       </footer>
     </>

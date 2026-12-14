@@ -3,14 +3,12 @@ import { User } from 'firebase/auth';
 import { ArrowRight, CandlestickChart, CheckCircle2, LogIn, LogOut } from 'lucide-react';
 import { COPY } from '../data/propFirmData';
 import { ADMIN_EMAIL } from '../lib/firebase';
-import { Language, SiteConfig, ViewMode } from '../types/trading';
-import { PWAInstallButton } from './PWAInstallUI';
+import { Language, ViewMode } from '../types/trading';
 
 interface HeroSectionProps {
   lang: Language;
   viewMode: ViewMode;
   user: User | null;
-  siteConfig: SiteConfig;
   freeTrialClaimed: boolean;
   claimingTrial: boolean;
   onSignIn: () => void;
@@ -27,7 +25,6 @@ export function HeroSection({
   lang,
   viewMode,
   user,
-  siteConfig,
   freeTrialClaimed,
   claimingTrial,
   onSignIn,
@@ -41,14 +38,6 @@ export function HeroSection({
   const t = COPY[lang];
   const isAdmin =
     Boolean(user?.emailVerified) && user?.email === ADMIN_EMAIL;
-  const announcementText =
-    lang === 'bn' ? siteConfig.announcementBn : siteConfig.announcementEn;
-  const headlineText =
-    (lang === 'bn' ? siteConfig.heroHeadlineBn : siteConfig.heroHeadlineEn) ||
-    t.hero.headline;
-  const subheadlineText =
-    (lang === 'bn' ? siteConfig.heroSubheadlineBn : siteConfig.heroSubheadlineEn) ||
-    t.hero.subheadline;
 
   return (
     <section id="top" className="border-b border-[#1E2633]">
@@ -161,19 +150,19 @@ export function HeroSection({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-between gap-6">
             <div className="space-y-5">
-              <p className="text-xs font-medium text-emerald-400/90 tracking-wide">
-                {announcementText || t.hero.regionTag}
+              <p className="text-xs font-medium text-[#8B98A9] tracking-wide">
+                {t.hero.regionTag}
               </p>
 
               <h1
                 className="font-bold tracking-tight text-[#F8FAFC] text-balance leading-[1.15]"
                 style={{ fontSize: 'clamp(2.125rem, 3.6vw, 3.25rem)' }}
               >
-                {headlineText}
+                {t.hero.headline}
               </h1>
 
               <p className="text-base text-[#94A3B8] leading-relaxed max-w-[54ch]">
-                {subheadlineText}
+                {t.hero.subheadline}
               </p>
             </div>
 
@@ -188,30 +177,28 @@ export function HeroSection({
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
-                {siteConfig.allowFreeTrial && (
-                  <button
-                    type="button"
-                    disabled={freeTrialClaimed || claimingTrial}
-                    onClick={onClaimFreeTrial}
-                    className={`inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      freeTrialClaimed
-                        ? 'bg-[#11161D] border-[#1E2633] text-emerald-400 cursor-default'
-                        : 'bg-[#11161D] hover:bg-[#1A222D] border-[#2B3748] text-[#F1F5F9]'
-                    }`}
-                  >
-                    {freeTrialClaimed && <CheckCircle2 className="w-4 h-4" />}
-                    <span>
-                      {claimingTrial
-                        ? 'Activating...'
-                        : freeTrialClaimed
-                          ? t.hero.freeTrialClaimed
-                          : t.hero.freeTrialCta}
-                    </span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={freeTrialClaimed || claimingTrial}
+                  onClick={onClaimFreeTrial}
+                  className={`inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    freeTrialClaimed
+                      ? 'bg-[#11161D] border-[#1E2633] text-emerald-400 cursor-default'
+                      : 'bg-[#11161D] hover:bg-[#1A222D] border-[#2B3748] text-[#F1F5F9]'
+                  }`}
+                >
+                  {freeTrialClaimed && <CheckCircle2 className="w-4 h-4" />}
+                  <span>
+                    {claimingTrial
+                      ? 'Activating...'
+                      : freeTrialClaimed
+                        ? t.hero.freeTrialClaimed
+                        : t.hero.freeTrialCta}
+                  </span>
+                </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-5">
+              <div>
                 <button
                   type="button"
                   onClick={() => onChangeView('portal')}
@@ -219,12 +206,6 @@ export function HeroSection({
                 >
                   {t.hero.secondaryLink}
                 </button>
-                <PWAInstallButton
-                  lang={lang}
-                  variant="hero"
-                  brandName={siteConfig.brandName || t.brandName}
-                  appDownloadUrl={siteConfig.appDownloadUrl}
-                />
               </div>
             </div>
           </div>
@@ -244,9 +225,7 @@ export function HeroSection({
             ) : (
               <div className="w-full h-full min-h-[320px] flex flex-col items-center justify-center p-8 bg-gradient-to-br from-[#11161D] to-[#090C10] text-center gap-3">
                 <CandlestickChart className="w-10 h-10 text-emerald-400" />
-                <p className="text-sm font-medium text-[#CBD5E1]">
-                  {siteConfig.brandName || t.brandName}
-                </p>
+                <p className="text-sm font-medium text-[#CBD5E1]">{t.brandName}</p>
               </div>
             )}
           </div>

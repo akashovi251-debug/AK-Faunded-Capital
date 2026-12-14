@@ -1,8 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { User } from 'firebase/auth';
-import { Building2, Check, CheckCircle2, Copy, LogIn, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, CreditCard, Lock, LogIn, X } from 'lucide-react';
 import { COPY } from '../data/propFirmData';
-import { verifyDepositWithAi } from '../lib/aiSupervisorService';
 import { createOrderAndAccountBatch } from '../lib/firestoreService';
 import {
   AccountSize,
@@ -11,7 +10,6 @@ import {
   PaidProgramId,
   PaymentGatewayMethod,
   PaymentOrder,
-  SiteConfig,
   TradingPlatform,
 } from '../types/trading';
 
@@ -19,7 +17,6 @@ interface CheckoutModalProps {
   isOpen: boolean;
   lang: Language;
   user: User | null;
-  siteConfig: SiteConfig;
   program: PaidProgramId;
   size: AccountSize;
   platform: TradingPlatform;
@@ -29,14 +26,22 @@ interface CheckoutModalProps {
   onSignIn: () => Promise<User | null>;
   onClose: () => void;
   onOrderComplete: (account: FundedAccount, order: PaymentOrder) => void;
-  existingReferences?: string[];
 }
+
+const GATEWAY_METHODS: PaymentGatewayMethod[] = [
+  'bKash',
+  'Nagad',
+  'USDT (TRC20)',
+  'Card / Stripe',
+  'Wise',
+];
+
+const BDT_RATE = 120;
 
 export function CheckoutModal({
   isOpen,
   lang,
   user,
-  siteConfig,
   program,
   size,
   platform,
@@ -46,7 +51,6 @@ export function CheckoutModal({
   onSignIn,
   onClose,
   onOrderComplete,
-  existingReferences = [],
 }: CheckoutModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState(user?.displayName || '');
@@ -56,45 +60,17 @@ export function CheckoutModal({
   const [promoStatus, setPromoStatus] = useState<'none' | 'applied' | 'invalid'>('none');
 
   const [trxId, setTrxId] = useState('');
+  const [cardLast4, setCardLast4] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [receipt, setReceipt] = useState<{
-    account: FundedAccount;
-    order: PaymentOrder;
-    verificationNote: string;
-  } | null>(null);
-  const [attachedRef, setAttachedRef] = useState('');
-
-  useEffect(() => {
-    if (!isOpen) return;
-    try {
-      const refCode = localStorage.getItem('ak_ref_code') || '';
-      setAttachedRef(refCode.trim().toUpperCase());
-    } catch {
-      // ignore storage errors
-    }
-  }, [isOpen]);
+  const [receipt, setReceipt] = useState<{ account: FundedAccount; order: PaymentOrder } | null>(null);
 
   if (!isOpen) return null;
 
-  const enabledGateways: PaymentGatewayMethod[] = [];
-  if (siteConfig.bkashEnabled) enabledGateways.push('bKash');
-  if (siteConfig.nagadEnabled) enabledGateways.push('Nagad');
-  if (siteConfig.binanceEnabled) enabledGateways.push('USDT (BEP20)');
-  if (siteConfig.bankEnabled) enabledGateways.push('Bank Transfer');
-
-  const activeMethod: PaymentGatewayMethod | undefined = enabledGateways.includes(paymentMethod)
-    ? paymentMethod
-    : enabledGateways[0];
-
   const t = COPY[lang].checkout;
-  const discountRate = Math.min(80, Math.max(0, siteConfig.promoDiscountPct)) / 100;
-  const finalFee =
-    promoStatus === 'applied' ? Math.max(1, Math.round(baseFee * (1 - discountRate))) : baseFee;
-  const bdtAmount = Math.round(finalFee * (siteConfig.bdtRate || 120));
-
-  const configuredPromo = (siteConfig.promoCode || 'AK10').trim().toUpperCase();
+  const finalFee = promoStatus === 'applied' ? Math.round(baseFee * 0.9) : baseFee;
+  const bdtAmount = finalFee * BDT_RATE;
 
   const handleCopy = (key: string, text: string) => {
     void navigator.clipboard?.writeText(text);
@@ -104,7 +80,7 @@ export function CheckoutModal({
 
   const handleApplyPromo = () => {
     const code = promoInput.trim().toUpperCase();
-    if (configuredPromo && code === configuredPromo) {
+    if (code === 'AK10' || code === 'AKASH10' || code === 'MERIDIAN10') {
       setPromoStatus('applied');
     } else {
       setPromoStatus('invalid');
@@ -113,14 +89,6 @@ export function CheckoutModal({
 
   const handleNextStep = (e: FormEvent) => {
     e.preventDefault();
-    if (!siteConfig.allowNewOrders || !activeMethod) {
-      setErrorMsg(
-        lang === 'bn'
-          ? 'বর্তমানে পেমেন্ট গেটওয়ে সাময়িকভাবে বন্ধ আছে।'
-          : 'Checkout is currently paused by Admin.'
-      );
-      return;
-    }
     const cleanName = (name || user?.displayName || '').trim();
     if (cleanName.length < 2) {
       setErrorMsg(lang === 'bn' ? 'দয়া করে ট্রেডারের পূর্ণ নাম লিখুন।' : 'Please enter trader full name.');
@@ -133,15 +101,6 @@ export function CheckoutModal({
   const handleGatewayConfirm = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-
-    if (!siteConfig.allowNewOrders || !activeMethod) {
-      setErrorMsg(
-        lang === 'bn'
-          ? 'বর্তমানে নতুন অর্ডার গ্রহণ বন্ধ আছে।'
-          : 'New orders are currently paused by Admin.'
-      );
-      return;
-    }
 
     let activeUser = user;
     if (!activeUser) {
@@ -156,48 +115,33 @@ export function CheckoutModal({
       }
     }
 
-    const cleanTrx = trxId
-      .trim()
-      .replace(/[/\s]+/g, '-')
-      .replace(/[^a-zA-Z0-9_-]/g, '')
-      .slice(0, 120);
-    if (cleanTrx.length < 4) {
-      setErrorMsg(
-        lang === 'bn'
-          ? 'কমপক্ষে ৪ অক্ষরের বৈধ ট্রানজেকশন আইডি বা ব্যাংক রেফারেন্স (অক্ষর, সংখ্যা বা হাইফেন) দিন।'
-          : 'Please enter a valid transaction reference (min 4 alphanumeric characters).'
-      );
-      return;
-    }
-
-    const isDuplicateRef = existingReferences.some(
-      (r) => r.trim().toUpperCase() === cleanTrx.toUpperCase()
-    );
-    if (isDuplicateRef) {
-      setErrorMsg(
-        lang === 'bn'
-          ? 'এই ট্রানজেকশন আইডি (TrxID) দিয়ে ইতোমধ্যে একটি ডিপোজিট জমা দেওয়া হয়েছে। নতুন পেমেন্টের TrxID দিন।'
-          : 'Duplicate transaction reference detected. Please enter a unique payment TrxID.'
-      );
-      return;
+    let gatewayRef = '';
+    if (paymentMethod === 'Card / Stripe') {
+      const cleanCard = cardLast4.replace(/\D/g, '');
+      if (cleanCard.length < 4) {
+        setErrorMsg(
+          lang === 'bn'
+            ? 'কার্ডের শেষ ৪টি ডিজিট বা অনুমোদন নম্বর দিন।'
+            : 'Please enter the last 4 card digits.'
+        );
+        return;
+      }
+      gatewayRef = `STRP-${cleanCard.slice(-4)}-${Math.floor(1000 + Math.random() * 8999)}`;
+    } else {
+      const cleanTrx = trxId.trim();
+      if (cleanTrx.length < 4) {
+        setErrorMsg(
+          lang === 'bn'
+            ? 'কমপক্ষে ৪ অক্ষরের ট্রানজেকশন আইডি (TrxID / TXID) দিন।'
+            : 'Please enter a valid transaction reference (min 4 characters).'
+        );
+        return;
+      }
+      gatewayRef = cleanTrx;
     }
 
     setSubmitting(true);
     try {
-      const verification = await verifyDepositWithAi({
-        lang,
-        paymentMethod: activeMethod,
-        gatewayReference: cleanTrx,
-        amountUsd: finalFee,
-        program,
-        size,
-      });
-
-      if (verification.decision === 'rejected') {
-        setErrorMsg(verification.reason);
-        return;
-      }
-
       const traderDisplayName = (name || activeUser.displayName || 'AK Trader').trim();
       const result = await createOrderAndAccountBatch({
         uid: activeUser.uid,
@@ -209,26 +153,16 @@ export function CheckoutModal({
         profitSplitPct: profitSplit,
         payoutCadenceDays: payoutCadence,
         promoCode: promoStatus === 'applied' ? promoInput.trim().toUpperCase() : undefined,
-        paymentMethod: activeMethod,
-        gatewayReference: cleanTrx,
-        paymentStatus: verification.decision,
-        ruleOverride: siteConfig.programRules[program],
+        paymentMethod,
+        gatewayReference: gatewayRef,
+        paymentStatus: 'verified',
       });
 
-      setReceipt({ ...result, verificationNote: verification.reason });
+      setReceipt(result);
       setStep(3);
       onOrderComplete(result.account, result.order);
     } catch (err) {
-      const raw = err instanceof Error ? err.message : 'Payment gateway verification failed.';
-      if (/permission|denied|already exists/i.test(raw)) {
-        setErrorMsg(
-          lang === 'bn'
-            ? 'এই ট্রানজেকশন আইডি (TrxID / TXID) ইতোমধ্যে ব্যবহৃত হয়েছে অথবা সার্ভার নিরাপত্তায় অর্ডারটি ব্লক করা হয়েছে। অনুগ্রহ করে নতুন ও সঠিক TrxID দিন।'
-            : 'This transaction reference has already been used globally or failed server policy validation. Please enter a unique valid reference.'
-        );
-      } else {
-        setErrorMsg(raw);
-      }
+      setErrorMsg(err instanceof Error ? err.message : 'Payment gateway verification failed.');
     } finally {
       setSubmitting(false);
     }
@@ -237,6 +171,7 @@ export function CheckoutModal({
   const resetAndClose = () => {
     setStep(1);
     setTrxId('');
+    setCardLast4('');
     setErrorMsg('');
     setReceipt(null);
     onClose();
@@ -278,9 +213,7 @@ export function CheckoutModal({
             </div>
             <div className="text-right font-mono-tabular">
               <div className="font-bold text-[#F8FAFC] text-sm">${finalFee}</div>
-              {(activeMethod === 'bKash' ||
-                activeMethod === 'Nagad' ||
-                activeMethod === 'Bank Transfer') && (
+              {(paymentMethod === 'bKash' || paymentMethod === 'Nagad') && (
                 <div className="text-[11px] text-emerald-400">
                   ৳{bdtAmount.toLocaleString('en-US')} BDT
                 </div>
@@ -322,44 +255,34 @@ export function CheckoutModal({
               <label className="block text-xs font-medium text-[#94A3B8]">
                 {t.paymentLabel}
               </label>
-              {enabledGateways.length === 0 ? (
-                <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-300">
-                  {lang === 'bn'
-                    ? 'কোনো পেমেন্ট গেটওয়ে সক্রিয় নেই। অনুগ্রহ করে পরে চেষ্টা করুন।'
-                    : 'No payment gateways are currently active.'}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  {enabledGateways.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setPaymentMethod(m)}
-                      className={`py-2.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                        activeMethod === m
-                          ? 'bg-[#1E2633] border-emerald-400/70 text-[#F8FAFC]'
-                          : 'bg-[#11161D] border-[#1E2633] text-[#8B98A9] hover:text-[#CBD5E1]'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {GATEWAY_METHODS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPaymentMethod(m)}
+                    className={`py-2.5 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      paymentMethod === m
+                        ? 'bg-[#1E2633] border-emerald-400/70 text-[#F8FAFC]'
+                        : 'bg-[#11161D] border-[#1E2633] text-[#8B98A9] hover:text-[#CBD5E1]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#94A3B8]">
-                {lang === 'bn'
-                  ? `প্রোমো কোড (${configuredPromo} · ${siteConfig.promoDiscountPct}% ছাড়)`
-                  : `Promo Code (${configuredPromo} · ${siteConfig.promoDiscountPct}% off)`}
+                {t.promoLabel}
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value)}
-                  placeholder={configuredPromo}
+                  placeholder="AK10"
                   className="flex-1 px-3 py-2 text-xs font-mono-tabular uppercase bg-[#11161D] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
                 />
                 <button
@@ -371,21 +294,10 @@ export function CheckoutModal({
                 </button>
               </div>
               {promoStatus === 'applied' && (
-                <p className="text-xs text-emerald-400">
-                  {lang === 'bn'
-                    ? `${siteConfig.promoDiscountPct}% ডিসকাউন্ট প্রয়োগ করা হয়েছে`
-                    : `${siteConfig.promoDiscountPct}% discount applied`}
-                </p>
+                <p className="text-xs text-emerald-400">{t.promoApplied}</p>
               )}
               {promoStatus === 'invalid' && (
                 <p className="text-xs text-amber-400">{t.promoInvalid}</p>
-              )}
-              {attachedRef && (
-                <p className="text-xs text-[#8B98A9] font-mono-tabular">
-                  {lang === 'bn'
-                    ? `পার্টনার রেফারেল সংযুক্ত: ${attachedRef}`
-                    : `Partner Referral Attached: ${attachedRef}`}
-                </p>
               )}
             </div>
 
@@ -429,11 +341,11 @@ export function CheckoutModal({
               </div>
             )}
 
-            {(activeMethod === 'bKash' || activeMethod === 'Nagad') && (
+            {(paymentMethod === 'bKash' || paymentMethod === 'Nagad') && (
               <div className="p-4 rounded-lg bg-[#11161D] border border-[#1E2633] space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[#94A3B8]">
-                    {activeMethod} Personal (Send Money)
+                    {paymentMethod} Merchant Payment
                   </span>
                   <span className="font-mono-tabular font-bold text-emerald-400">
                     ৳{bdtAmount.toLocaleString('en-US')} BDT
@@ -441,14 +353,14 @@ export function CheckoutModal({
                 </div>
                 <div className="flex items-center justify-between gap-2 p-2.5 rounded bg-[#090C10] border border-[#1E2633]">
                   <span className="font-mono-tabular text-sm text-[#F8FAFC]">
-                    {activeMethod === 'bKash' ? siteConfig.bkashNumber : siteConfig.nagadNumber}
+                    {paymentMethod === 'bKash' ? '01711-840251' : '01811-840251'}
                   </span>
                   <button
                     type="button"
                     onClick={() =>
                       handleCopy(
                         'mfs',
-                        activeMethod === 'bKash' ? siteConfig.bkashNumber : siteConfig.nagadNumber
+                        paymentMethod === 'bKash' ? '01711840251' : '01811840251'
                       )
                     }
                     className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 cursor-pointer"
@@ -457,14 +369,9 @@ export function CheckoutModal({
                     <span>{copiedKey === 'mfs' ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-[#8B98A9]">
-                  {lang === 'bn'
-                    ? `উপরের ${activeMethod} পারসোনাল নম্বরে Send Money করে নিচে TrxID লিখুন।`
-                    : `Send Money to the ${activeMethod} Personal number above and submit your TrxID.`}
-                </p>
                 <div className="space-y-1">
                   <label className="block text-xs text-[#94A3B8]">
-                    {lang === 'bn' ? `${activeMethod} TrxID দিন` : `Enter ${activeMethod} TrxID`}
+                    {lang === 'bn' ? `${paymentMethod} TrxID দিন` : `Enter ${paymentMethod} TrxID`}
                   </label>
                   <input
                     type="text"
@@ -477,112 +384,94 @@ export function CheckoutModal({
               </div>
             )}
 
-            {activeMethod === 'USDT (BEP20)' && (
+            {paymentMethod === 'USDT (TRC20)' && (
               <div className="p-4 rounded-lg bg-[#11161D] border border-[#1E2633] space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#94A3B8]">
-                    Binance Wallet · {siteConfig.binanceNetwork}
-                  </span>
+                  <span className="text-[#94A3B8]">USDT TRC20 Deposit Address</span>
                   <span className="font-mono-tabular font-bold text-emerald-400">
                     ${finalFee} USDT
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 p-2.5 rounded bg-[#090C10] border border-[#1E2633]">
-                  <span className="font-mono-tabular text-xs text-[#F8FAFC] break-all">
-                    {siteConfig.binanceAddress}
+                  <span className="font-mono-tabular text-xs text-[#F8FAFC] truncate">
+                    TXAKFaunded92K8mP4vQ7xR3wL1nZ
                   </span>
                   <button
                     type="button"
-                    onClick={() => handleCopy('usdt', siteConfig.binanceAddress)}
+                    onClick={() =>
+                      handleCopy('usdt', 'TXAKFaunded92K8mP4vQ7xR3wL1nZ')
+                    }
                     className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 shrink-0 cursor-pointer"
                   >
                     {copiedKey === 'usdt' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedKey === 'usdt' ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-amber-300">
-                  {lang === 'bn'
-                    ? `সতর্কতা: শুধুমাত্র ${siteConfig.binanceNetwork} নেটওয়ার্কে USDT পাঠান। অন্য নেটওয়ার্কে পাঠালে ফান্ড হারিয়ে যাবে।`
-                    : `Network Warning: Send USDT via ${siteConfig.binanceNetwork} only.`}
-                </p>
                 <div className="space-y-1">
                   <label className="block text-xs text-[#94A3B8]">
-                    {lang === 'bn' ? 'Binance TXID হ্যাশ দিন' : 'Enter BEP20 TXID Hash'}
+                    {lang === 'bn' ? 'TRON TXID হ্যাশ দিন' : 'Enter TRON TXID Hash'}
                   </label>
                   <input
                     type="text"
                     value={trxId}
                     onChange={(e) => setTrxId(e.target.value)}
-                    placeholder="e.g. 0x9f84a2c1e0..."
+                    placeholder="e.g. 9f84a2c1e0..."
                     className="w-full px-3 py-2 text-xs font-mono-tabular bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
                   />
                 </div>
               </div>
             )}
 
-            {activeMethod === 'Bank Transfer' && (
+            {paymentMethod === 'Card / Stripe' && (
               <div className="p-4 rounded-lg bg-[#11161D] border border-[#1E2633] space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="inline-flex items-center gap-1.5 text-[#CBD5E1] font-medium">
-                    <Building2 className="w-4 h-4 text-emerald-400" />
-                    <span>{siteConfig.bankName}</span>
+                    <CreditCard className="w-4 h-4 text-emerald-400" />
+                    <span>Visa / Mastercard Checkout</span>
                   </span>
-                  <span className="font-mono-tabular font-bold text-emerald-400">
-                    ৳{bdtAmount.toLocaleString('en-US')} BDT
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#8B98A9]">
+                    <Lock className="w-3 h-3" />
+                    <span>256-bit TLS</span>
                   </span>
                 </div>
-
-                <div className="rounded bg-[#090C10] border border-[#1E2633] divide-y divide-[#1E2633] text-xs">
-                  <div className="px-3 py-2 flex items-center justify-between gap-2">
-                    <span className="text-[#8B98A9]">Account Name</span>
-                    <span className="font-medium text-[#F8FAFC]">
-                      {siteConfig.bankAccountName}
-                    </span>
-                  </div>
-                  <div className="px-3 py-2 flex items-center justify-between gap-2">
-                    <span className="text-[#8B98A9]">Account No.</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-tabular text-[#F8FAFC]">
-                        {siteConfig.bankAccountNumber}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy('bank', siteConfig.bankAccountNumber)}
-                        className="inline-flex items-center gap-1 text-emerald-400 hover:text-emerald-300 cursor-pointer"
-                      >
-                        {copiedKey === 'bank' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedKey === 'bank' ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-[#8B98A9]">
-                  {lang === 'bn'
-                    ? 'NPSB, BEFTN অথবা ব্যাংক/কার্ড অ্যাপ থেকে উপরের ব্যাংক অ্যাকাউন্টে টাকা পাঠিয়ে নিচে রেফারেন্স নম্বর দিন।'
-                    : 'Deposit via BEFTN, NPSB, or bank/card transfer to the account above and enter the transaction reference.'}
-                </p>
-
                 <div className="space-y-1">
                   <label className="block text-xs text-[#94A3B8]">
-                    {lang === 'bn' ? 'ব্যাংক / NPSB রেফারেন্স নম্বর দিন' : 'Enter Bank / NPSB Reference No.'}
+                    {lang === 'bn' ? 'কার্ডের শেষ ৪টি ডিজিট (ডেমো ভেরিফিকেশন)' : 'Last 4 Card Digits (Verification)'}
                   </label>
                   <input
                     type="text"
-                    value={trxId}
-                    onChange={(e) => setTrxId(e.target.value)}
-                    placeholder="e.g. MDB-842910"
-                    className="w-full px-3 py-2 text-xs font-mono-tabular uppercase bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
+                    maxLength={4}
+                    value={cardLast4}
+                    onChange={(e) => setCardLast4(e.target.value)}
+                    placeholder="4242"
+                    className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
                   />
                 </div>
               </div>
             )}
 
-            <div className="rounded-lg border border-[#1E2633] bg-[#090C10] px-3.5 py-2.5 text-[11px] text-[#94A3B8]">
-              {lang === 'bn'
-                ? 'ডিপোজিট নিরাপত্তা নীতি: Binance BEP20 (0x... TXID) সরাসরি ব্লকচেইনে অটো-ভেরিফাই হয়। পারসোনাল bKash, Nagad ও ব্যাংক ডিপোজিটে AI প্রথমে ভুয়া/ডুপ্লিকেট TrxID আটকায় এবং আপনার পেমেন্টটি অ্যাডমিন SMS/ব্যাংক যাচাইয়ের জন্য Pending রাখে (যাচাই হলেই ট্রেডিং চালু হবে)।'
-                : 'Deposit Security: BEP20 (0x... TXID) is verified directly on BNB Smart Chain. Personal bKash, Nagad & Bank transfers undergo spam/duplicate screening and stay Pending until Admin confirms receipt in SMS/Statement.'}
-            </div>
+            {paymentMethod === 'Wise' && (
+              <div className="p-4 rounded-lg bg-[#11161D] border border-[#1E2633] space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#94A3B8]">Wise Transfer Tag: @akfaundedcapital</span>
+                  <span className="font-mono-tabular font-bold text-emerald-400">
+                    ${finalFee} USD
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs text-[#94A3B8]">
+                    {lang === 'bn' ? 'Wise ট্রান্সফার রেফারেন্স দিন' : 'Enter Wise Transfer Reference'}
+                  </label>
+                  <input
+                    type="text"
+                    value={trxId}
+                    onChange={(e) => setTrxId(e.target.value)}
+                    placeholder="e.g. WISE-90412"
+                    className="w-full px-3 py-2 text-xs font-mono-tabular bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+              </div>
+            )}
 
             {errorMsg && <p className="text-xs text-rose-400 font-medium">{errorMsg}</p>}
 
@@ -608,16 +497,11 @@ export function CheckoutModal({
         {step === 3 && receipt && (
           <div className="py-2 space-y-5">
             <div className="flex items-start gap-3">
-              <CheckCircle2
-                className={`w-6 h-6 shrink-0 mt-0.5 ${
-                  receipt.order.paymentStatus === 'verified' ? 'text-emerald-400' : 'text-amber-400'
-                }`}
-              />
+              <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-sm text-[#E2E8F0]">
                   {t.successDesc.replace('{acc}', receipt.account.accountNumber)}
                 </p>
-                <p className="text-xs text-[#94A3B8]">{receipt.verificationNote}</p>
               </div>
             </div>
 
@@ -635,35 +519,11 @@ export function CheckoutModal({
                 </span>
               </div>
               <div className="px-4 py-2.5 flex justify-between">
-                <span className="text-[#8B98A9]">Deposit Verification</span>
-                <span
-                  className={`font-mono-tabular font-semibold capitalize ${
-                    receipt.order.paymentStatus === 'verified'
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
-                  }`}
-                >
-                  {receipt.order.paymentStatus === 'verified'
-                    ? lang === 'bn'
-                      ? 'যাচাইকৃত (ট্রেডিং চালু)'
-                      : 'Verified (Trading Active)'
-                    : lang === 'bn'
-                      ? 'অ্যাডমিন রিভিউ (Pending)'
-                      : 'Pending Admin Review'}
-                </span>
-              </div>
-              <div className="px-4 py-2.5 flex justify-between">
                 <span className="text-[#8B98A9]">Amount Settled</span>
                 <span className="font-mono-tabular font-semibold text-emerald-400">
                   ${receipt.order.amountUsd} USD
                 </span>
               </div>
-              {attachedRef && (
-                <div className="px-4 py-2.5 flex justify-between">
-                  <span className="text-[#8B98A9]">Partner Attribution</span>
-                  <span className="font-mono-tabular text-[#CBD5E1]">{attachedRef}</span>
-                </div>
-              )}
             </div>
 
             <button

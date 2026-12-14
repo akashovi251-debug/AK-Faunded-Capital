@@ -1,7 +1,6 @@
 import { User } from 'firebase/auth';
 import {
   collection,
-  collectionGroup,
   doc,
   getDoc,
   getDocs,
@@ -15,10 +14,9 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { CHALLENGE_SPECS, DEFAULT_SITE_CONFIG } from '../data/propFirmData';
+import { CHALLENGE_SPECS } from '../data/propFirmData';
 import {
   AccountSize,
-  BookMode,
   ChallengeProgramId,
   FundedAccount,
   KycProfile,
@@ -27,9 +25,7 @@ import {
   PaymentOrder,
   PayoutMethod,
   PayoutRecord,
-  ProgramRuleConfig,
   SimulatedTrade,
-  SiteConfig,
   SupportTicket,
   TradingPlatform,
 } from '../types/trading';
@@ -41,222 +37,6 @@ function formatTimestamp(val: unknown): string {
   }
   if (typeof val === 'string') return val.slice(0, 10);
   return new Date().toISOString().slice(0, 10);
-}
-
-export function subscribeSiteConfig(
-  onData: (config: SiteConfig) => void
-): () => void {
-  const ref = doc(db, 'siteSettings', 'global');
-  return onSnapshot(
-    ref,
-    (snap) => {
-      if (!snap.exists()) {
-        onData(DEFAULT_SITE_CONFIG);
-        return;
-      }
-      const d = snap.data();
-      onData({
-        brandName:
-          typeof d.brandName === 'string' && d.brandName.trim()
-            ? d.brandName
-            : DEFAULT_SITE_CONFIG.brandName,
-        announcementBn:
-          typeof d.announcementBn === 'string'
-            ? d.announcementBn
-            : DEFAULT_SITE_CONFIG.announcementBn,
-        announcementEn:
-          typeof d.announcementEn === 'string'
-            ? d.announcementEn
-            : DEFAULT_SITE_CONFIG.announcementEn,
-        heroHeadlineBn:
-          typeof d.heroHeadlineBn === 'string' && d.heroHeadlineBn.trim()
-            ? d.heroHeadlineBn
-            : DEFAULT_SITE_CONFIG.heroHeadlineBn,
-        heroHeadlineEn:
-          typeof d.heroHeadlineEn === 'string' && d.heroHeadlineEn.trim()
-            ? d.heroHeadlineEn
-            : DEFAULT_SITE_CONFIG.heroHeadlineEn,
-        heroSubheadlineBn:
-          typeof d.heroSubheadlineBn === 'string'
-            ? d.heroSubheadlineBn
-            : DEFAULT_SITE_CONFIG.heroSubheadlineBn,
-        heroSubheadlineEn:
-          typeof d.heroSubheadlineEn === 'string'
-            ? d.heroSubheadlineEn
-            : DEFAULT_SITE_CONFIG.heroSubheadlineEn,
-        footerCopyright:
-          typeof d.footerCopyright === 'string'
-            ? d.footerCopyright
-            : DEFAULT_SITE_CONFIG.footerCopyright,
-        allowNewOrders:
-          typeof d.allowNewOrders === 'boolean'
-            ? d.allowNewOrders
-            : DEFAULT_SITE_CONFIG.allowNewOrders,
-        allowFreeTrial:
-          typeof d.allowFreeTrial === 'boolean'
-            ? d.allowFreeTrial
-            : DEFAULT_SITE_CONFIG.allowFreeTrial,
-        payoutsEnabled:
-          typeof d.payoutsEnabled === 'boolean'
-            ? d.payoutsEnabled
-            : DEFAULT_SITE_CONFIG.payoutsEnabled,
-        requireKycForPayout:
-          typeof d.requireKycForPayout === 'boolean'
-            ? d.requireKycForPayout
-            : DEFAULT_SITE_CONFIG.requireKycForPayout,
-        bkashEnabled:
-          typeof d.bkashEnabled === 'boolean'
-            ? d.bkashEnabled
-            : DEFAULT_SITE_CONFIG.bkashEnabled,
-        bkashNumber:
-          typeof d.bkashNumber === 'string'
-            ? d.bkashNumber
-            : DEFAULT_SITE_CONFIG.bkashNumber,
-        nagadEnabled:
-          typeof d.nagadEnabled === 'boolean'
-            ? d.nagadEnabled
-            : DEFAULT_SITE_CONFIG.nagadEnabled,
-        nagadNumber:
-          typeof d.nagadNumber === 'string'
-            ? d.nagadNumber
-            : DEFAULT_SITE_CONFIG.nagadNumber,
-        binanceEnabled:
-          typeof d.binanceEnabled === 'boolean'
-            ? d.binanceEnabled
-            : DEFAULT_SITE_CONFIG.binanceEnabled,
-        binanceAddress:
-          typeof d.binanceAddress === 'string'
-            ? d.binanceAddress
-            : DEFAULT_SITE_CONFIG.binanceAddress,
-        binanceNetwork:
-          typeof d.binanceNetwork === 'string'
-            ? d.binanceNetwork
-            : DEFAULT_SITE_CONFIG.binanceNetwork,
-        bankEnabled:
-          typeof d.bankEnabled === 'boolean'
-            ? d.bankEnabled
-            : DEFAULT_SITE_CONFIG.bankEnabled,
-        bankName:
-          typeof d.bankName === 'string'
-            ? d.bankName
-            : DEFAULT_SITE_CONFIG.bankName,
-        bankAccountName:
-          typeof d.bankAccountName === 'string'
-            ? d.bankAccountName
-            : DEFAULT_SITE_CONFIG.bankAccountName,
-        bankAccountNumber:
-          typeof d.bankAccountNumber === 'string'
-            ? d.bankAccountNumber
-            : DEFAULT_SITE_CONFIG.bankAccountNumber,
-        bdtRate:
-          typeof d.bdtRate === 'number' && Number.isFinite(d.bdtRate)
-            ? d.bdtRate
-            : DEFAULT_SITE_CONFIG.bdtRate,
-        promoCode:
-          typeof d.promoCode === 'string'
-            ? d.promoCode
-            : DEFAULT_SITE_CONFIG.promoCode,
-        promoDiscountPct:
-          typeof d.promoDiscountPct === 'number' &&
-          Number.isFinite(d.promoDiscountPct)
-            ? d.promoDiscountPct
-            : DEFAULT_SITE_CONFIG.promoDiscountPct,
-        payoutReservePct:
-          typeof d.payoutReservePct === 'number' &&
-          Number.isFinite(d.payoutReservePct)
-            ? d.payoutReservePct
-            : DEFAULT_SITE_CONFIG.payoutReservePct ?? 40,
-        appDownloadUrl:
-          typeof d.appDownloadUrl === 'string' &&
-          (d.appDownloadUrl === '' || /^https?:\/\//i.test(d.appDownloadUrl.trim()))
-            ? d.appDownloadUrl.trim().slice(0, 500)
-            : '',
-        programFees:
-          d.programFees && typeof d.programFees === 'object'
-            ? {
-                'two-step': {
-                  ...DEFAULT_SITE_CONFIG.programFees['two-step'],
-                  ...(d.programFees['two-step'] || {}),
-                },
-                'one-step': {
-                  ...DEFAULT_SITE_CONFIG.programFees['one-step'],
-                  ...(d.programFees['one-step'] || {}),
-                },
-                instant: {
-                  ...DEFAULT_SITE_CONFIG.programFees.instant,
-                  ...(d.programFees.instant || {}),
-                },
-              }
-            : DEFAULT_SITE_CONFIG.programFees,
-        programRules:
-          d.programRules && typeof d.programRules === 'object'
-            ? {
-                'two-step': {
-                  ...DEFAULT_SITE_CONFIG.programRules['two-step'],
-                  ...(d.programRules['two-step'] || {}),
-                },
-                'one-step': {
-                  ...DEFAULT_SITE_CONFIG.programRules['one-step'],
-                  ...(d.programRules['one-step'] || {}),
-                },
-                instant: {
-                  ...DEFAULT_SITE_CONFIG.programRules.instant,
-                  ...(d.programRules.instant || {}),
-                },
-              }
-            : DEFAULT_SITE_CONFIG.programRules,
-      });
-    },
-    () => {
-      onData(DEFAULT_SITE_CONFIG);
-    }
-  );
-}
-
-export async function saveSiteConfig(config: SiteConfig): Promise<void> {
-  const path = 'siteSettings/global';
-  try {
-    await setDoc(doc(db, 'siteSettings', 'global'), {
-      brandName: config.brandName.trim().slice(0, 80) || DEFAULT_SITE_CONFIG.brandName,
-      announcementBn: config.announcementBn.trim().slice(0, 300),
-      announcementEn: config.announcementEn.trim().slice(0, 300),
-      heroHeadlineBn:
-        config.heroHeadlineBn.trim().slice(0, 240) || DEFAULT_SITE_CONFIG.heroHeadlineBn,
-      heroHeadlineEn:
-        config.heroHeadlineEn.trim().slice(0, 240) || DEFAULT_SITE_CONFIG.heroHeadlineEn,
-      heroSubheadlineBn: config.heroSubheadlineBn.trim().slice(0, 600),
-      heroSubheadlineEn: config.heroSubheadlineEn.trim().slice(0, 600),
-      footerCopyright: config.footerCopyright.trim().slice(0, 160),
-      allowNewOrders: Boolean(config.allowNewOrders),
-      allowFreeTrial: Boolean(config.allowFreeTrial),
-      payoutsEnabled: Boolean(config.payoutsEnabled),
-      requireKycForPayout: Boolean(config.requireKycForPayout),
-      bkashEnabled: Boolean(config.bkashEnabled),
-      bkashNumber: config.bkashNumber.trim().slice(0, 32),
-      nagadEnabled: Boolean(config.nagadEnabled),
-      nagadNumber: config.nagadNumber.trim().slice(0, 32),
-      binanceEnabled: Boolean(config.binanceEnabled),
-      binanceAddress: config.binanceAddress.trim().slice(0, 160),
-      binanceNetwork: config.binanceNetwork.trim().slice(0, 80),
-      bankEnabled: Boolean(config.bankEnabled),
-      bankName: config.bankName.trim().slice(0, 120),
-      bankAccountName: config.bankAccountName.trim().slice(0, 120),
-      bankAccountNumber: config.bankAccountNumber.trim().slice(0, 64),
-      bdtRate: Math.min(500, Math.max(50, Number(config.bdtRate) || 120)),
-      promoCode: config.promoCode.trim().toUpperCase().slice(0, 32),
-      promoDiscountPct: Math.min(80, Math.max(0, Number(config.promoDiscountPct) || 0)),
-      payoutReservePct: Math.min(90, Math.max(10, Number(config.payoutReservePct) || 40)),
-      appDownloadUrl: (() => {
-        const raw = (config.appDownloadUrl || '').trim().slice(0, 500);
-        return /^https?:\/\//i.test(raw) ? raw : '';
-      })(),
-      programFees: config.programFees,
-      programRules: config.programRules,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
 }
 
 export async function ensureUserProfile(user: User): Promise<void> {
@@ -314,7 +94,6 @@ export async function claimFreeTrialAccountBatch(params: {
       program: 'free-trial',
       stage: 'Free Trial',
       status: 'Active',
-      bookMode: 'B-Book',
       platform: params.platform,
       initialBalance: 10000,
       balance: 10000,
@@ -344,7 +123,6 @@ export async function claimFreeTrialAccountBatch(params: {
       program: 'free-trial',
       stage: 'Free Trial',
       status: 'Active',
-      bookMode: 'B-Book',
       platform: params.platform,
       initialBalance: 10000,
       balance: 10000,
@@ -433,7 +211,6 @@ export function subscribeUserAccounts(
           program: d.program as ChallengeProgramId,
           stage: d.stage as FundedAccount['stage'],
           status: d.status as FundedAccount['status'],
-          bookMode: d.bookMode === 'A-Book' ? 'A-Book' : 'B-Book',
           platform: d.platform as TradingPlatform,
           initialBalance: Number(d.initialBalance),
           balance: Number(d.balance),
@@ -596,7 +373,6 @@ export function subscribeUserTickets(
           message: String(d.message),
           status: d.status as SupportTicket['status'],
           adminReply: String(d.adminReply || ''),
-          aiAutoReply: typeof d.aiAutoReply === 'string' ? d.aiAutoReply : undefined,
           createdAt: formatTimestamp(d.createdAt),
         };
       });
@@ -615,7 +391,7 @@ export async function createSupportTicket(params: {
   subject: string;
   category: SupportTicket['category'];
   message: string;
-}): Promise<string> {
+}): Promise<void> {
   const ticketId = `tkt-${Date.now()}`;
   const path = `supportTickets/${ticketId}`;
   try {
@@ -630,24 +406,8 @@ export async function createSupportTicket(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return ticketId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function attachTicketAiReply(
-  ticketId: string,
-  aiAutoReply: string
-): Promise<void> {
-  const path = `supportTickets/${ticketId}`;
-  try {
-    await updateDoc(doc(db, 'supportTickets', ticketId), {
-      aiAutoReply: aiAutoReply.trim().slice(0, 1500),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -664,7 +424,6 @@ export async function createOrderAndAccountBatch(params: {
   paymentMethod: PaymentGatewayMethod;
   gatewayReference: string;
   paymentStatus: 'verified' | 'pending';
-  ruleOverride?: ProgramRuleConfig;
 }): Promise<{ account: FundedAccount; order: PaymentOrder }> {
   const ts = Date.now();
   const orderId = `ord-${ts}`;
@@ -673,29 +432,12 @@ export async function createOrderAndAccountBatch(params: {
   const sizePrefix = String(params.size / 1000).padStart(3, '0');
   const accountNumber = `AF-${sizePrefix}-${randNum}`;
   const spec = CHALLENGE_SPECS[params.program];
-  const rules = params.ruleOverride ?? {
-    phase1TargetPct: spec.phase1TargetPct,
-    phase2TargetPct: spec.phase2TargetPct,
-    dailyLossPct: spec.dailyLossPct,
-    maxDrawdownPct: spec.maxDrawdownPct,
-    minTradingDays: spec.minTradingDays,
-    baseSplitPct: spec.baseSplitPct,
-    payoutCadenceDays: spec.payoutCadenceDays,
-  };
   const stage: FundedAccount['stage'] =
     params.program === 'instant' ? 'Funded' : 'Phase 1';
 
   const cleanTrader = params.traderName.trim().slice(0, 120);
-  const cleanRef = params.gatewayReference
-    .trim()
-    .replace(/[/\s]+/g, '-')
-    .replace(/[^a-zA-Z0-9_-]/g, '')
-    .slice(0, 120);
-  if (cleanRef.length < 4) {
-    throw new Error('Invalid payment transaction reference.');
-  }
-  const refKey = cleanRef.toUpperCase();
-  const cleanPromo = (params.promoCode || '').trim().toUpperCase().slice(0, 32);
+  const cleanRef = params.gatewayReference.trim().slice(0, 128);
+  const cleanPromo = (params.promoCode || '').trim().slice(0, 32);
 
   try {
     const batch = writeBatch(db);
@@ -718,13 +460,6 @@ export async function createOrderAndAccountBatch(params: {
     }
 
     batch.set(doc(db, 'paymentOrders', orderId), orderDoc);
-    batch.set(doc(db, 'usedPaymentRefs', refKey), {
-      userId: params.uid,
-      orderId,
-      gatewayReference: cleanRef,
-      paymentMethod: params.paymentMethod,
-      createdAt: serverTimestamp(),
-    });
 
     batch.set(doc(db, 'fundedAccounts', accountId), {
       userId: params.uid,
@@ -733,7 +468,6 @@ export async function createOrderAndAccountBatch(params: {
       program: params.program,
       stage,
       status: 'Active',
-      bookMode: 'B-Book',
       platform: params.platform,
       initialBalance: params.size,
       balance: params.size,
@@ -741,10 +475,10 @@ export async function createOrderAndAccountBatch(params: {
       dayStartBalance: params.size,
       profitSplitPct: params.profitSplitPct,
       payoutCadenceDays: params.payoutCadenceDays,
-      dailyLossLimitPct: rules.dailyLossPct,
-      maxDrawdownPct: rules.maxDrawdownPct,
-      profitTargetPct: rules.phase1TargetPct,
-      minTradingDays: rules.minTradingDays,
+      dailyLossLimitPct: spec.dailyLossPct,
+      maxDrawdownPct: spec.maxDrawdownPct,
+      profitTargetPct: spec.phase1TargetPct,
+      minTradingDays: spec.minTradingDays,
       tradingDaysCount: 0,
       equityHistory: [params.size],
       orderId,
@@ -779,7 +513,6 @@ export async function createOrderAndAccountBatch(params: {
         program: params.program,
         stage,
         status: 'Active',
-        bookMode: 'B-Book',
         platform: params.platform,
         initialBalance: params.size,
         balance: params.size,
@@ -787,10 +520,10 @@ export async function createOrderAndAccountBatch(params: {
         dayStartBalance: params.size,
         profitSplitPct: params.profitSplitPct,
         payoutCadenceDays: params.payoutCadenceDays,
-        dailyLossLimitPct: rules.dailyLossPct,
-        maxDrawdownPct: rules.maxDrawdownPct,
-        profitTargetPct: rules.phase1TargetPct,
-        minTradingDays: rules.minTradingDays,
+        dailyLossLimitPct: spec.dailyLossPct,
+        maxDrawdownPct: spec.maxDrawdownPct,
+        profitTargetPct: spec.phase1TargetPct,
+        minTradingDays: spec.minTradingDays,
         tradingDaysCount: 0,
         orderId,
         createdAt: today,
@@ -900,13 +633,15 @@ export async function submitPayoutRequest(params: {
   amountUsd: number;
   method: PayoutMethod;
   destination: string;
+  nextBalance: number;
 }): Promise<void> {
   const payoutId = `pay-${Date.now()}`;
   const reference = `REQ-${Math.floor(10000 + Math.random() * 89999)}`;
+  const nextHistory = [...params.account.equityHistory, params.nextBalance].slice(-100);
 
   try {
-    // Payout requests enter 'Processing' without deducting balance until Admin approves & settles.
-    await setDoc(doc(db, 'payoutRequests', payoutId), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payoutRequests', payoutId), {
       userId: params.uid,
       accountId: params.account.id,
       accountNumber: params.account.accountNumber,
@@ -919,6 +654,16 @@ export async function submitPayoutRequest(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    batch.update(doc(db, 'fundedAccounts', params.account.id), {
+      balance: params.nextBalance,
+      equity: params.nextBalance,
+      dayStartBalance: params.nextBalance,
+      equityHistory: nextHistory,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `payoutRequests/${payoutId}`);
   }
@@ -930,15 +675,13 @@ export async function loadAdminSnapshot(): Promise<{
   payouts: PayoutRecord[];
   accounts: FundedAccount[];
   tickets: SupportTicket[];
-  kycList: KycProfile[];
 }> {
   try {
-    const [ordSnap, paySnap, accSnap, tktSnap, kycSnap] = await Promise.all([
+    const [ordSnap, paySnap, accSnap, tktSnap] = await Promise.all([
       getDocs(query(collection(db, 'paymentOrders'), limit(40))),
       getDocs(query(collection(db, 'payoutRequests'), limit(40))),
       getDocs(query(collection(db, 'fundedAccounts'), limit(40))),
       getDocs(query(collection(db, 'supportTickets'), limit(40))),
-      getDocs(query(collectionGroup(db, 'private'), limit(40))),
     ]);
 
     const orders: PaymentOrder[] = ordSnap.docs.map((d) => {
@@ -987,7 +730,6 @@ export async function loadAdminSnapshot(): Promise<{
         program: data.program as ChallengeProgramId,
         stage: data.stage as FundedAccount['stage'],
         status: data.status as FundedAccount['status'],
-        bookMode: data.bookMode === 'A-Book' ? 'A-Book' : 'B-Book',
         platform: data.platform as TradingPlatform,
         initialBalance: Number(data.initialBalance),
         balance: Number(data.balance),
@@ -1027,28 +769,11 @@ export async function loadAdminSnapshot(): Promise<{
         message: String(data.message),
         status: data.status as SupportTicket['status'],
         adminReply: String(data.adminReply || ''),
-        aiAutoReply: typeof data.aiAutoReply === 'string' ? data.aiAutoReply : undefined,
         createdAt: formatTimestamp(data.createdAt),
       };
     });
 
-    const kycList: KycProfile[] = kycSnap.docs.map((d) => {
-      const data = d.data();
-      return {
-        userId: String(data.userId),
-        email: typeof data.email === 'string' ? data.email : '',
-        fullName: String(data.fullName || ''),
-        country: String(data.country || ''),
-        idType: (data.idType as KycProfile['idType']) || 'NID',
-        idNumber: String(data.idNumber || ''),
-        defaultPayoutMethod: (data.defaultPayoutMethod as PayoutMethod) || 'bKash',
-        payoutDestination: String(data.payoutDestination || ''),
-        kycStatus: (data.kycStatus as KycProfile['kycStatus']) || 'pending',
-        updatedAt: formatTimestamp(data.updatedAt),
-      };
-    });
-
-    return { orders, payouts, accounts, tickets, kycList };
+    return { orders, payouts, accounts, tickets };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'admin_snapshot');
   }
@@ -1067,166 +792,15 @@ export async function adminUpdateOrderStatus(
 }
 
 export async function adminUpdatePayoutStatus(
-  payout: PayoutRecord,
+  payoutId: string,
   status: PayoutRecord['status'],
-  reference: string,
-  matchedAccount?: FundedAccount
-): Promise<{ nextBalance?: number }> {
-  const path = `payoutRequests/${payout.id}`;
+  reference: string
+): Promise<void> {
+  const path = `payoutRequests/${payoutId}`;
   try {
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'payoutRequests', payout.id), {
+    await updateDoc(doc(db, 'payoutRequests', payoutId), {
       status,
       reference: reference.trim().slice(0, 64),
-      updatedAt: serverTimestamp(),
-    });
-
-    let nextBalance: number | undefined;
-    if (
-      status === 'Settled' &&
-      payout.status !== 'Settled' &&
-      matchedAccount &&
-      matchedAccount.balance > matchedAccount.initialBalance
-    ) {
-      const grossEquivalent = Math.round(
-        (payout.amount * 100) / Math.max(1, matchedAccount.profitSplitPct)
-      );
-      nextBalance = Math.max(
-        matchedAccount.initialBalance,
-        matchedAccount.balance - grossEquivalent
-      );
-      const nextHistory = [...matchedAccount.equityHistory, nextBalance].slice(-100);
-      batch.update(doc(db, 'fundedAccounts', matchedAccount.id), {
-        balance: nextBalance,
-        equity: nextBalance,
-        dayStartBalance: nextBalance,
-        equityHistory: nextHistory,
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    await batch.commit();
-    return { nextBalance };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function adminIssueManualPayout(params: {
-  account: FundedAccount;
-  amountUsd: number;
-  method: PayoutMethod;
-  destination: string;
-  reference: string;
-}): Promise<PayoutRecord> {
-  const payoutId = `pay-${Date.now()}`;
-  const cleanRef =
-    params.reference.trim().slice(0, 64) ||
-    `ADM-${Math.floor(100000 + Math.random() * 899999)}`;
-
-  try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'payoutRequests', payoutId), {
-      userId: params.account.userId || '',
-      accountId: params.account.id,
-      accountNumber: params.account.accountNumber,
-      traderName: params.account.traderName.slice(0, 120),
-      amountUsd: Math.round(params.amountUsd),
-      method: params.method,
-      destination: params.destination.trim().slice(0, 160),
-      status: 'Settled',
-      reference: cleanRef,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    const grossEquivalent = Math.round(
-      (params.amountUsd * 100) / Math.max(1, params.account.profitSplitPct)
-    );
-    const nextBalance = Math.max(
-      params.account.initialBalance,
-      params.account.balance - grossEquivalent
-    );
-    const nextHistory = [...params.account.equityHistory, nextBalance].slice(-100);
-    batch.update(doc(db, 'fundedAccounts', params.account.id), {
-      balance: nextBalance,
-      equity: nextBalance,
-      dayStartBalance: nextBalance,
-      equityHistory: nextHistory,
-      updatedAt: serverTimestamp(),
-    });
-
-    await batch.commit();
-    return {
-      id: payoutId,
-      userId: params.account.userId,
-      accountId: params.account.id,
-      accountNumber: params.account.accountNumber,
-      traderName: params.account.traderName,
-      amount: Math.round(params.amountUsd),
-      method: params.method,
-      destination: params.destination.trim(),
-      status: 'Settled',
-      requestedAt: new Date().toISOString().slice(0, 10),
-      reference: cleanRef,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `payoutRequests/${payoutId}`);
-  }
-}
-
-export async function adminUpdateAccount(params: {
-  accountId: string;
-  stage: FundedAccount['stage'];
-  status: FundedAccount['status'];
-  bookMode: BookMode;
-  balance: number;
-  profitSplitPct: number;
-  payoutCadenceDays: number;
-  dailyLossLimitPct: number;
-  maxDrawdownPct: number;
-  equityHistory: number[];
-  breachReason?: string;
-}): Promise<void> {
-  const path = `fundedAccounts/${params.accountId}`;
-  try {
-    const cleanBalance = Math.max(0, Math.round(params.balance));
-    const nextHistory = [...params.equityHistory, cleanBalance].slice(-100);
-    await updateDoc(doc(db, 'fundedAccounts', params.accountId), {
-      stage: params.stage,
-      status: params.status,
-      bookMode: params.bookMode,
-      balance: cleanBalance,
-      equity: cleanBalance,
-      dayStartBalance: cleanBalance,
-      profitSplitPct: Math.min(95, Math.max(0, Number(params.profitSplitPct))),
-      payoutCadenceDays: Math.min(30, Math.max(1, Number(params.payoutCadenceDays))),
-      dailyLossLimitPct: Math.min(10, Math.max(1, Number(params.dailyLossLimitPct))),
-      maxDrawdownPct: Math.min(20, Math.max(2, Number(params.maxDrawdownPct))),
-      equityHistory: nextHistory,
-      breachReason:
-        params.status === 'Breached'
-          ? (params.breachReason || 'Locked by Admin').slice(0, 200)
-          : null,
-      lockedAt:
-        params.status === 'Breached'
-          ? new Date().toISOString().slice(0, 16).replace('T', ' ')
-          : null,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function adminUpdateKycStatus(
-  uid: string,
-  kycStatus: KycProfile['kycStatus']
-): Promise<void> {
-  const path = `users/${uid}/private/kyc`;
-  try {
-    await updateDoc(doc(db, 'users', uid, 'private', 'kyc'), {
-      kycStatus,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

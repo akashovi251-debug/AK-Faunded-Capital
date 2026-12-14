@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { COPY } from '../data/propFirmData';
-import { Language, SiteConfig, ViewMode } from '../types/trading';
-import { PWAInstallButton } from './PWAInstallUI';
+import { Language, ViewMode } from '../types/trading';
 
 interface HeaderProps {
   lang: Language;
   viewMode: ViewMode;
-  siteConfig: SiteConfig;
   onNavigateSection: (sectionId: string) => void;
   onOpenPortal: () => void;
   onGetFunded: () => void;
@@ -16,7 +14,6 @@ interface HeaderProps {
 export function Header({
   lang,
   viewMode,
-  siteConfig,
   onNavigateSection,
   onOpenPortal,
   onGetFunded,
@@ -42,7 +39,7 @@ export function Header({
           onClick={() => handleLinkClick('top')}
           className="text-lg font-bold tracking-tight text-[#F1F5F9] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded"
         >
-          {siteConfig.brandName || t.brandName}
+          {t.brandName}
         </button>
 
         {/* Zone 2: 4 concise single-line text navigation links */}
@@ -84,14 +81,8 @@ export function Header({
           </button>
         </nav>
 
-        {/* Zone 3: App Download + 1 Primary Action + Mobile Menu Trigger */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <PWAInstallButton
-            lang={lang}
-            variant="header"
-            brandName={siteConfig.brandName || t.brandName}
-            appDownloadUrl={siteConfig.appDownloadUrl}
-          />
+        {/* Zone 3: 1 Primary Action + Mobile Menu Trigger */}
+        <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={onGetFunded}
@@ -143,12 +134,6 @@ export function Header({
           >
             {t.nav.portal}
           </button>
-          <PWAInstallButton
-            lang={lang}
-            variant="drawer"
-            brandName={siteConfig.brandName || t.brandName}
-            appDownloadUrl={siteConfig.appDownloadUrl}
-          />
         </div>
       )}
     </header>

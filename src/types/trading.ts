@@ -11,19 +11,16 @@ export type AccountSize = 5000 | 10000 | 25000 | 50000 | 100000 | 200000;
 export type TradingPlatform = 'MetaTrader 5' | 'cTrader' | 'Match-Trader';
 
 export type PaymentGatewayMethod =
+  | 'Card / Stripe'
   | 'bKash'
   | 'Nagad'
-  | 'USDT (BEP20)'
-  | 'Bank Transfer'
-  | 'Card / Stripe'
   | 'USDT (TRC20)'
   | 'Wise';
 
 export type PayoutMethod =
+  | 'USDT (TRC20)'
   | 'bKash'
   | 'Nagad'
-  | 'USDT (BEP20)'
-  | 'USDT (TRC20)'
   | 'Wise'
   | 'Bank Wire';
 
@@ -113,8 +110,6 @@ export interface KycProfile {
   updatedAt?: string;
 }
 
-export type BookMode = 'B-Book' | 'A-Book';
-
 export interface FundedAccount {
   id: string;
   userId?: string;
@@ -123,7 +118,6 @@ export interface FundedAccount {
   program: ChallengeProgramId;
   stage: 'Phase 1' | 'Phase 2' | 'Funded' | 'Free Trial';
   status: 'Active' | 'Target Met' | 'Breached';
-  bookMode?: BookMode;
   platform: TradingPlatform;
   initialBalance: number;
   balance: number;
@@ -154,7 +148,6 @@ export interface SupportTicket {
   message: string;
   status: 'Open' | 'Resolved';
   adminReply: string;
-  aiAutoReply?: string;
   createdAt: string;
 }
 
@@ -167,47 +160,4 @@ export interface VerifiedPayoutItem {
   method: PayoutMethod;
   processingHours: number;
   settledDate: string;
-}
-
-export interface ProgramRuleConfig {
-  phase1TargetPct: number | null;
-  phase2TargetPct: number | null;
-  dailyLossPct: number;
-  maxDrawdownPct: number;
-  minTradingDays: number;
-  baseSplitPct: number;
-  payoutCadenceDays: number;
-}
-
-export interface SiteConfig {
-  brandName: string;
-  announcementBn: string;
-  announcementEn: string;
-  heroHeadlineBn: string;
-  heroHeadlineEn: string;
-  heroSubheadlineBn: string;
-  heroSubheadlineEn: string;
-  footerCopyright: string;
-  allowNewOrders: boolean;
-  allowFreeTrial: boolean;
-  payoutsEnabled: boolean;
-  requireKycForPayout: boolean;
-  bkashEnabled: boolean;
-  bkashNumber: string;
-  nagadEnabled: boolean;
-  nagadNumber: string;
-  binanceEnabled: boolean;
-  binanceAddress: string;
-  binanceNetwork: string;
-  bankEnabled: boolean;
-  bankName: string;
-  bankAccountName: string;
-  bankAccountNumber: string;
-  bdtRate: number;
-  promoCode: string;
-  promoDiscountPct: number;
-  payoutReservePct?: number;
-  appDownloadUrl?: string;
-  programFees: Record<PaidProgramId, Record<AccountSize, number>>;
-  programRules: Record<PaidProgramId, ProgramRuleConfig>;
 }

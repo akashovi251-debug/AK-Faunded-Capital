@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Award,
-  Bot,
   Calculator,
   Check,
   CheckCircle2,
@@ -16,17 +15,15 @@ import {
   Play,
   Printer,
   RotateCcw,
-  Send,
   ShieldCheck,
   Square,
   TrendingDown,
   TrendingUp,
   X,
 } from 'lucide-react';
-import { AFFILIATE_TIERS, CHALLENGE_SPECS, COPY } from '../data/propFirmData';
+import { CHALLENGE_SPECS, COPY } from '../data/propFirmData';
 import {
   advanceAccountStage,
-  attachTicketAiReply,
   createSupportTicket,
   loadAccountTrades,
   loadUserKyc,
@@ -34,10 +31,6 @@ import {
   saveUserKyc,
   submitPayoutRequest,
 } from '../lib/firestoreService';
-import {
-  askTraderAiSupervisor,
-  requestAiSupportReply,
-} from '../lib/aiSupervisorService';
 import {
   computeAccountLimits,
   evaluateTradeWithAutoRuleGuard,
@@ -51,15 +44,12 @@ import {
   PayoutMethod,
   PayoutRecord,
   SimulatedTrade,
-  SiteConfig,
   SupportTicket,
 } from '../types/trading';
-import { PWAInstallButton } from './PWAInstallUI';
 
 interface TraderPortalProps {
   lang: Language;
   user: User | null;
-  siteConfig: SiteConfig;
   accounts: FundedAccount[];
   orders: PaymentOrder[];
   payouts: PayoutRecord[];
@@ -74,24 +64,6 @@ interface TraderPortalProps {
   onBackToSite: () => void;
   onNewChallenge: () => void;
   onClaimFreeTrial: () => void;
-  defaultTab?: 'terminal' | 'billing' | 'kyc';
-}
-
-function getUtcResetCountdown(): string {
-  const now = new Date();
-  const nextMidnightUtc = Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-    0,
-    0,
-    0
-  );
-  const diffSec = Math.max(0, Math.floor((nextMidnightUtc - now.getTime()) / 1000));
-  const hrs = String(Math.floor(diffSec / 3600)).padStart(2, '0');
-  const mins = String(Math.floor((diffSec % 3600) / 60)).padStart(2, '0');
-  const secs = String(diffSec % 60).padStart(2, '0');
-  return `${hrs}h ${mins}m ${secs}s`;
 }
 
 const SYMBOLS: SimulatedTrade['symbol'][] = [
@@ -113,7 +85,6 @@ const BASE_PRICES: Record<SimulatedTrade['symbol'], number> = {
 export function TraderPortal({
   lang,
   user,
-  siteConfig,
   accounts,
   orders,
   payouts,
@@ -128,12 +99,8 @@ export function TraderPortal({
   onBackToSite,
   onNewChallenge,
   onClaimFreeTrial,
-  defaultTab = 'terminal',
 }: TraderPortalProps) {
-  const [portalTab, setPortalTab] = useState<'terminal' | 'billing' | 'kyc'>(defaultTab);
-  const [utcResetCountdown, setUtcResetCountdown] = useState<string>(() =>
-    getUtcResetCountdown()
-  );
+  const [portalTab, setPortalTab] = useState<'terminal' | 'billing' | 'kyc'>('terminal');
   const [symbol, setSymbol] = useState<SimulatedTrade['symbol']>('XAU/USD');
   const [side, setSide] = useState<'Buy' | 'Sell'>('Buy');
   const [lots, setLots] = useState<number>(1.0);
@@ -148,9 +115,8 @@ export function TraderPortal({
   const [riskPct, setRiskPct] = useState<number>(1.0);
   const [stopLossPips, setStopLossPips] = useState<number>(25);
 
-  // Affiliate & certificate copy states
+  // Affiliate copy state
   const [copiedRef, setCopiedRef] = useState(false);
-  const [copiedCertLink, setCopiedCertLink] = useState(false);
 
   // Live trades fetched from Firestore subcollection for signed-in accounts
   const [liveTrades, setLiveTrades] = useState<SimulatedTrade[] | null>(null);
@@ -161,7 +127,6 @@ export function TraderPortal({
   const [payoutDestination, setPayoutDestination] = useState('');
   const [payoutAmountInput, setPayoutAmountInput] = useState('');
   const [payoutError, setPayoutError] = useState('');
-  const [payoutSuccessMsg, setPayoutSuccessMsg] = useState('');
   const [payoutBusy, setPayoutBusy] = useState(false);
 
   // Certificate modal
@@ -186,25 +151,8 @@ export function TraderPortal({
   const [tktStatusMsg, setTktStatusMsg] = useState('');
   const [tktError, setTktError] = useState('');
 
-  // AK AI Supervisor Q&A state
-  const [aiQuestion, setAiQuestion] = useState('');
-  const [aiReply, setAiReply] = useState('');
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiError, setAiError] = useState('');
-
   const t = COPY[lang].portal;
   const account = accounts.find((a) => a.id === activeAccountId) ?? accounts[0];
-
-  useEffect(() => {
-    setPortalTab(defaultTab);
-  }, [defaultTab]);
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setUtcResetCountdown(getUtcResetCountdown());
-    }, 1000);
-    return () => clearInterval(id);
-  }, []);
 
   useEffect(() => {
     setOpenPosition(null);
@@ -256,7 +204,7 @@ export function TraderPortal({
             : 'You do not have an active account yet. Claim your one-time $10,000 Free Trial or start from $20.'}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
-          {siteConfig.allowFreeTrial && !freeTrialClaimed && (
+          {!freeTrialClaimed && (
             <button
               type="button"
               disabled={claimingTrial}
@@ -289,44 +237,6 @@ export function TraderPortal({
   const displayedPayouts = user
     ? payouts.filter((p) => p.accountId === account.id)
     : account.payouts;
-  const linkedOrder = user
-    ? orders.find((o) => o.id === account.orderId)
-    : undefined;
-  const depositBlocked = Boolean(
-    linkedOrder && linkedOrder.paymentStatus !== 'verified'
-  );
-
-  // FTMO-style Performance Analytics & FundedNext Consistency Telemetry
-  const winningTrades = displayedTrades.filter((tr) => tr.pnl > 0);
-  const losingTrades = displayedTrades.filter((tr) => tr.pnl < 0);
-  const grossProfit = winningTrades.reduce((sum, tr) => sum + tr.pnl, 0);
-  const grossLoss = Math.abs(losingTrades.reduce((sum, tr) => sum + tr.pnl, 0));
-  const netRealizedProfit = displayedTrades.reduce((sum, tr) => sum + tr.pnl, 0);
-  const winRatePct =
-    displayedTrades.length > 0
-      ? Math.round((winningTrades.length / displayedTrades.length) * 100)
-      : 0;
-  const profitFactorLabel =
-    grossLoss > 0
-      ? (grossProfit / grossLoss).toFixed(2)
-      : grossProfit > 0
-        ? '∞'
-        : '0.00';
-  const avgWinUsd =
-    winningTrades.length > 0 ? Math.round(grossProfit / winningTrades.length) : 0;
-  const avgLossUsd =
-    losingTrades.length > 0 ? Math.round(grossLoss / losingTrades.length) : 0;
-  const dailyProfitMap = displayedTrades.reduce<Record<string, number>>((acc, tr) => {
-    const dayKey = (tr.closedAt || tr.openedAt || 'Today').slice(0, 10);
-    acc[dayKey] = (acc[dayKey] || 0) + tr.pnl;
-    return acc;
-  }, {});
-  const maxDayProfit = Math.max(0, ...Object.values(dailyProfitMap));
-  const bestDaySharePct =
-    netRealizedProfit > 0
-      ? Math.min(100, Math.round((maxDayProfit / netRealizedProfit) * 100))
-      : 0;
-  const consistencyOk = bestDaySharePct <= 40;
 
   const limits = computeAccountLimits(account);
   const liveEquity =
@@ -360,10 +270,6 @@ export function TraderPortal({
     account.stage === 'Funded' && currentProfit > 0 && account.status !== 'Breached'
       ? Math.floor((currentProfit * account.profitSplitPct) / 100)
       : 0;
-  const pendingPayoutTotal = displayedPayouts
-    .filter((p) => p.status === 'Processing')
-    .reduce((sum, p) => sum + p.amount, 0);
-  const availableWithdrawable = Math.max(0, withdrawableSplit - pendingPayoutTotal);
 
   // Position Calculator math ($10 per pip per 1.00 standard lot on FX majors)
   const riskAmountUsd = (account.balance * riskPct) / 100;
@@ -598,13 +504,11 @@ export function TraderPortal({
   const handleAdvanceStage = async () => {
     if (account.status !== 'Target Met' || account.program === 'free-trial') return;
     const spec = CHALLENGE_SPECS[account.program];
-    const phase2Target =
-      siteConfig.programRules[account.program]?.phase2TargetPct ?? spec.phase2TargetPct;
     const nextStage: FundedAccount['stage'] =
-      account.stage === 'Phase 1' && phase2Target !== null
+      account.stage === 'Phase 1' && spec.phase2TargetPct !== null
         ? 'Phase 2'
         : 'Funded';
-    const nextTargetPct = nextStage === 'Phase 2' ? phase2Target : null;
+    const nextTargetPct = nextStage === 'Phase 2' ? spec.phase2TargetPct : null;
 
     if (user) {
       await advanceAccountStage({
@@ -630,36 +534,16 @@ export function TraderPortal({
 
   const handleRequestPayout = async (e: FormEvent) => {
     e.preventDefault();
-    setPayoutSuccessMsg('');
-
-    if (!siteConfig.payoutsEnabled) {
-      setPayoutError(
-        lang === 'bn'
-          ? 'বর্তমানে অ্যাডমিন কর্তৃক পেআউট অনুরোধ সাময়িকভাবে বন্ধ রয়েছে।'
-          : 'Payout requests are temporarily paused by Admin.'
-      );
-      return;
-    }
-
-    if (siteConfig.requireKycForPayout && user && kycStatus !== 'verified') {
-      setPayoutError(
-        lang === 'bn'
-          ? 'পেআউট করার পূর্বে অ্যাডমিন থেকে আপনার KYC ভেরিফিকেশন সম্পন্ন থাকতে হবে।'
-          : 'Verified KYC is required before requesting a payout.'
-      );
-      return;
-    }
-
     const amount = Number(payoutAmountInput);
     if (!Number.isFinite(amount) || amount < 50) {
       setPayoutError(lang === 'bn' ? 'ন্যূনতম পেআউট $৫০।' : 'Minimum payout is $50.');
       return;
     }
-    if (amount > availableWithdrawable) {
+    if (amount > withdrawableSplit) {
       setPayoutError(
         lang === 'bn'
-          ? `সর্বোচ্চ উত্তোলনযোগ্য পরিমাণ $${availableWithdrawable.toLocaleString('en-US')}`
-          : `Maximum available share is $${availableWithdrawable.toLocaleString('en-US')}`
+          ? `সর্বোচ্চ উত্তোলনযোগ্য পরিমাণ $${withdrawableSplit.toLocaleString('en-US')}`
+          : `Maximum withdrawable share is $${withdrawableSplit.toLocaleString('en-US')}`
       );
       return;
     }
@@ -673,6 +557,11 @@ export function TraderPortal({
     }
 
     setPayoutError('');
+    const grossEquivalent = Math.round((amount * 100) / account.profitSplitPct);
+    const updatedBalance = Math.max(
+      account.initialBalance,
+      account.balance - grossEquivalent
+    );
 
     if (user) {
       setPayoutBusy(true);
@@ -683,6 +572,7 @@ export function TraderPortal({
           amountUsd: Math.round(amount),
           method: payoutMethod,
           destination: payoutDestination,
+          nextBalance: updatedBalance,
         });
       } finally {
         setPayoutBusy(false);
@@ -693,23 +583,22 @@ export function TraderPortal({
         amount: Math.round(amount),
         method: payoutMethod,
         destination: payoutDestination,
-        status: 'Processing',
+        status: 'Settled',
         requestedAt: new Date().toISOString().slice(0, 10),
         reference: `REQ-${Math.floor(10000 + Math.random() * 89999)}`,
       };
       onUpdateLocalAccount({
         ...account,
+        balance: updatedBalance,
+        equity: updatedBalance,
+        dayStartBalance: updatedBalance,
+        equityHistory: [...account.equityHistory, updatedBalance].slice(-100),
         payouts: [newRecord, ...account.payouts],
       });
     }
 
     setShowPayoutForm(false);
     setPayoutAmountInput('');
-    setPayoutSuccessMsg(
-      lang === 'bn'
-        ? 'পেআউট অনুরোধ জমা হয়েছে (Admin রিভিউ ও সেটেলমেন্টের জন্য অপেক্ষমাণ)। অ্যাডমিন অনুমোদন করলে ব্যালেন্স সমন্বয় ও পেমেন্ট সম্পন্ন হবে।'
-        : 'Payout request submitted (Processing). Final approval and settlement are handled exclusively by Admin.'
-    );
   };
 
   const handleSaveKyc = async (e: FormEvent) => {
@@ -750,51 +639,6 @@ export function TraderPortal({
     );
   };
 
-  const buildAiAccountSummary = () => ({
-    accountNumber: account.accountNumber,
-    program: account.program,
-    stage: account.stage,
-    status: account.status,
-    initialBalance: account.initialBalance,
-    balance: account.balance,
-    equity: liveEquity,
-    dailyLossLimitUsd: maxDailyLossDollar,
-    dailyLossUsedUsd: dailyLossUsed,
-    maxDrawdownFloorUsd: maxDrawdownFloor,
-    effectiveHardStopFloorUsd: limits.effectiveHardStopFloor,
-    maxAllowedLots: limits.maxAllowedLots,
-    payoutCadenceDays: account.payoutCadenceDays,
-    profitSplitPct: account.profitSplitPct,
-    tradingDaysCount: account.tradingDaysCount,
-    minTradingDays: account.minTradingDays,
-  });
-
-  const handleAskAiSupervisor = async (presetQuestion?: string) => {
-    const queryText = (presetQuestion ?? aiQuestion).trim();
-    if (queryText.length < 2 || aiBusy) return;
-    setAiError('');
-    setAiBusy(true);
-    try {
-      const res = await askTraderAiSupervisor({
-        lang,
-        message: queryText,
-        accountSummary: buildAiAccountSummary(),
-      });
-      setAiReply(res.reply);
-      if (!presetQuestion) setAiQuestion('');
-    } catch (err) {
-      setAiError(
-        err instanceof Error
-          ? err.message
-          : lang === 'bn'
-            ? 'AI সুপারভাইজার থেকে উত্তর পাওয়া যায়নি।'
-            : 'Failed to reach AI supervisor.'
-      );
-    } finally {
-      setAiBusy(false);
-    }
-  };
-
   const handleSubmitTicket = async (e: FormEvent) => {
     e.preventDefault();
     setTktError('');
@@ -816,49 +660,19 @@ export function TraderPortal({
 
     setTktBusy(true);
     try {
-      const subjectSnapshot = tktSubject;
-      const categorySnapshot = tktCategory;
-      const messageSnapshot = tktMessage;
-
-      const ticketId = await createSupportTicket({
+      await createSupportTicket({
         uid: user.uid,
         traderName: user.displayName || user.email || 'Trader',
-        subject: subjectSnapshot,
-        category: categorySnapshot,
-        message: messageSnapshot,
+        subject: tktSubject,
+        category: tktCategory,
+        message: tktMessage,
       });
-
-      let aiAnswered = false;
-      let needsAdmin = false;
-      try {
-        const aiRes = await requestAiSupportReply({
-          lang,
-          category: categorySnapshot,
-          subject: subjectSnapshot,
-          message: messageSnapshot,
-          accountSummary: buildAiAccountSummary(),
-        });
-        await attachTicketAiReply(ticketId, aiRes.reply);
-        aiAnswered = true;
-        needsAdmin = aiRes.needsHumanAdmin;
-      } catch {
-        // Ticket is already safely persisted in Firestore even if AI reply is unavailable
-      }
-
       setTktSubject('');
       setTktMessage('');
       setTktStatusMsg(
-        aiAnswered
-          ? needsAdmin
-            ? lang === 'bn'
-              ? 'টিকিট জমা হয়েছে ও AK AI Supervisor তাৎক্ষণিক উত্তর দিয়েছে (চূড়ান্ত অনুমোদনের জন্য অ্যাডমিন কিউতে রাখা হয়েছে)।'
-              : 'Ticket saved with instant AK AI Supervisor guidance (queued for human Admin confirmation).'
-            : lang === 'bn'
-              ? 'টিকিট জমা হয়েছে এবং AK AI Supervisor তাৎক্ষণিক রুলস অনুযায়ী উত্তর দিয়েছে।'
-              : 'Ticket saved and answered immediately by AK AI Supervisor.'
-          : lang === 'bn'
-            ? 'আপনার সাপোর্ট টিকিট জমা হয়েছে। অ্যাডমিন ডেস্ক থেকে শীঘ্রই উত্তর পাবেন।'
-            : 'Support ticket submitted to the desk.'
+        lang === 'bn'
+          ? 'আপনার সাপোর্ট টিকিট জমা হয়েছে। অ্যাডমিন ডেস্ক থেকে শীঘ্রই উত্তর পাবেন।'
+          : 'Support ticket submitted to the desk.'
       );
     } finally {
       setTktBusy(false);
@@ -967,7 +781,7 @@ export function TraderPortal({
             ))}
           </select>
 
-          {siteConfig.allowFreeTrial && !freeTrialClaimed && (
+          {!freeTrialClaimed && (
             <button
               type="button"
               disabled={claimingTrial}
@@ -988,13 +802,6 @@ export function TraderPortal({
               <span>{t.resetBtn}</span>
             </button>
           )}
-
-          <PWAInstallButton
-            lang={lang}
-            variant="portal"
-            brandName={siteConfig.brandName}
-            appDownloadUrl={siteConfig.appDownloadUrl}
-          />
 
           <button
             type="button"
@@ -1101,14 +908,11 @@ export function TraderPortal({
                 </button>
               )}
 
-              {account.stage === 'Funded' &&
-                account.status !== 'Breached' &&
-                siteConfig.payoutsEnabled &&
-                availableWithdrawable >= 50 && (
+              {account.stage === 'Funded' && account.status !== 'Breached' && withdrawableSplit >= 50 && (
                 <button
                   type="button"
                   onClick={() => {
-                    setPayoutAmountInput(String(availableWithdrawable));
+                    setPayoutAmountInput(String(withdrawableSplit));
                     setShowPayoutForm((prev) => !prev);
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#062419] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -1119,12 +923,6 @@ export function TraderPortal({
               )}
             </div>
           </div>
-
-          {payoutSuccessMsg && (
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
-              {payoutSuccessMsg}
-            </div>
-          )}
 
           {account.status === 'Breached' && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1155,32 +953,6 @@ export function TraderPortal({
             </div>
           )}
 
-          {depositBlocked && linkedOrder && account.status !== 'Breached' && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3.5 flex items-start gap-3 text-xs text-amber-200">
-              <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <div className="font-semibold text-amber-300">
-                  {linkedOrder.paymentStatus === 'refunded'
-                    ? lang === 'bn'
-                      ? 'ডিপোজিট রিফান্ড করা হয়েছে — ট্রেডিং স্থগিত'
-                      : 'Deposit Refunded — Trading Suspended'
-                    : lang === 'bn'
-                      ? 'ডিপোজিট যাচাইকরণ অপেক্ষমাণ (Pending Review)'
-                      : 'Deposit Verification Pending — Trading Held'}
-                </div>
-                <p className="text-[#CBD5E1]">
-                  {linkedOrder.paymentStatus === 'refunded'
-                    ? lang === 'bn'
-                      ? `পেমেন্ট অর্ডার (${linkedOrder.gatewayReference}) রিফান্ড হিসেবে চিহ্নিত হওয়ায় এই অ্যাকাউন্টে নতুন ট্রেড বন্ধ রয়েছে।`
-                      : `Order ${linkedOrder.gatewayReference} is marked refunded; trading on this account is paused.`
-                    : lang === 'bn'
-                      ? `আপনার প্রদত্ত ${linkedOrder.paymentMethod} রেফারেন্স (${linkedOrder.gatewayReference}) অ্যাডমিন/AI রিভিউ সম্পন্ন হওয়ামাত্রই ট্রেডিং আনলক হবে।`
-                      : `Your ${linkedOrder.paymentMethod} deposit reference (${linkedOrder.gatewayReference}) is awaiting verification. Trading unlocks automatically once verified.`}
-                </p>
-              </div>
-            </div>
-          )}
-
           {tradeGuardNotice && account.status !== 'Breached' && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-center gap-2.5 text-xs text-amber-300">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1193,19 +965,12 @@ export function TraderPortal({
               onSubmit={(e) => void handleRequestPayout(e)}
               className="rounded-xl border border-emerald-500/40 bg-[#11161D] p-5 space-y-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#F8FAFC]">
-                    {t.payoutModalTitle}
-                  </h2>
-                  <p className="text-[11px] text-[#8B98A9] mt-0.5">
-                    {lang === 'bn'
-                      ? 'পেআউট অনুমোদন ও পেমেন্ট শুধুমাত্র অ্যাডমিনের মাধ্যমে সম্পন্ন হয়।'
-                      : 'Final payout approval and settlement are strictly Admin-only.'}
-                  </p>
-                </div>
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#F8FAFC]">
+                  {t.payoutModalTitle}
+                </h2>
                 <span className="text-xs font-mono-tabular text-emerald-400">
-                  Available: {formatUsd(availableWithdrawable)} ({account.profitSplitPct}% split · Every {account.payoutCadenceDays} days)
+                  Max: {formatUsd(withdrawableSplit)} ({account.profitSplitPct}% split · Every {account.payoutCadenceDays} days)
                 </span>
               </div>
 
@@ -1217,7 +982,7 @@ export function TraderPortal({
                   <input
                     type="number"
                     min={50}
-                    max={availableWithdrawable}
+                    max={withdrawableSplit}
                     value={payoutAmountInput}
                     onChange={(e) => setPayoutAmountInput(e.target.value)}
                     className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
@@ -1233,7 +998,6 @@ export function TraderPortal({
                   >
                     <option value="bKash">bKash</option>
                     <option value="Nagad">Nagad</option>
-                    <option value="USDT (BEP20)">USDT (BEP20)</option>
                     <option value="USDT (TRC20)">USDT (TRC20)</option>
                     <option value="Wise">Wise</option>
                     <option value="Bank Wire">Bank Wire</option>
@@ -1248,7 +1012,7 @@ export function TraderPortal({
                     type="text"
                     value={payoutDestination}
                     onChange={(e) => setPayoutDestination(e.target.value)}
-                    placeholder="018... / BEP20 (0x...)"
+                    placeholder="017... / TRC20..."
                     className="w-full px-3 py-2 text-sm bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -1268,12 +1032,7 @@ export function TraderPortal({
           {/* 4 Risk & Objective Meters */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-xl border border-[#1E2633] bg-[#11161D] p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-[#8B98A9]">
-                <span>{t.metrics.dailyLoss}</span>
-                <span className="font-mono-tabular text-[11px] text-[#94A3B8]">
-                  00:00 UTC: {utcResetCountdown}
-                </span>
-              </div>
+              <div className="text-xs text-[#8B98A9]">{t.metrics.dailyLoss}</div>
               <div className="flex items-baseline justify-between font-mono-tabular">
                 <span className="text-base font-bold text-[#F8FAFC]">
                   {formatUsd(dailyLossUsed)}
@@ -1320,7 +1079,7 @@ export function TraderPortal({
                 <span className="text-base font-bold text-emerald-400">
                   {targetDollar !== null
                     ? formatUsd(currentProfit)
-                    : formatUsd(availableWithdrawable)}
+                    : formatUsd(withdrawableSplit)}
                 </span>
                 <span className="text-xs text-[#8B98A9]">
                   {targetDollar !== null
@@ -1356,72 +1115,6 @@ export function TraderPortal({
                     )}%`,
                   }}
                 />
-              </div>
-            </div>
-          </div>
-
-          {/* Performance Analytics & Consistency Score Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-[#1E2633] bg-[#11161D] px-4 py-3.5 space-y-1">
-              <div className="text-xs text-[#8B98A9]">
-                {lang === 'bn' ? 'উইন রেট ও মোট ট্রেড' : 'Win Rate & Executed Trades'}
-              </div>
-              <div className="flex items-baseline justify-between font-mono-tabular">
-                <span className="text-base font-bold text-[#F8FAFC]">{winRatePct}%</span>
-                <span className="text-xs text-[#8B98A9]">
-                  {displayedTrades.length} {lang === 'bn' ? 'ট্রেড' : 'trades'}
-                </span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#1E2633] bg-[#11161D] px-4 py-3.5 space-y-1">
-              <div className="text-xs text-[#8B98A9]">
-                {lang === 'bn' ? 'প্রফিট ফ্যাক্টর' : 'Profit Factor'}
-              </div>
-              <div className="flex items-baseline justify-between font-mono-tabular">
-                <span className="text-base font-bold text-emerald-400">
-                  {profitFactorLabel}
-                </span>
-                <span className="text-xs text-[#8B98A9]">
-                  {netRealizedProfit >= 0 ? '+' : ''}
-                  {formatUsd(netRealizedProfit)}
-                </span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#1E2633] bg-[#11161D] px-4 py-3.5 space-y-1">
-              <div className="text-xs text-[#8B98A9]">
-                {lang === 'bn' ? 'গড় লাভ / গড় ক্ষতি' : 'Avg Win / Avg Loss'}
-              </div>
-              <div className="flex items-baseline justify-between font-mono-tabular">
-                <span className="text-base font-bold text-emerald-400">
-                  +{formatUsd(avgWinUsd)}
-                </span>
-                <span className="text-xs text-rose-400">-{formatUsd(avgLossUsd)}</span>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[#1E2633] bg-[#11161D] px-4 py-3.5 space-y-1">
-              <div className="text-xs text-[#8B98A9]">
-                {lang === 'bn' ? 'কনসিসটেন্সি স্কোর' : 'Best Day Consistency'}
-              </div>
-              <div className="flex items-baseline justify-between font-mono-tabular">
-                <span
-                  className={`text-base font-bold ${
-                    consistencyOk ? 'text-emerald-400' : 'text-amber-400'
-                  }`}
-                >
-                  {bestDaySharePct}%
-                </span>
-                <span className="text-xs text-[#8B98A9]">
-                  {consistencyOk
-                    ? lang === 'bn'
-                      ? '<= ৪০% রুল নিরাপদ'
-                      : '<= 40% Rule Pass'
-                    : lang === 'bn'
-                      ? 'উচ্চ কেন্দ্রীকরণ'
-                      : 'Concentrated'}
-                </span>
               </div>
             </div>
           </div>
@@ -1665,7 +1358,7 @@ export function TraderPortal({
 
                   <button
                     type="button"
-                    disabled={account.status === 'Breached' || depositBlocked || busyTrade}
+                    disabled={account.status === 'Breached' || busyTrade}
                     onClick={handleOpenLivePosition}
                     className="w-full py-2.5 px-4 rounded-lg bg-[#1E2633] hover:bg-[#283344] disabled:opacity-40 text-[#F8FAFC] border border-emerald-500/40 text-xs font-semibold transition-colors cursor-pointer"
                   >
@@ -1677,7 +1370,7 @@ export function TraderPortal({
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
-                      disabled={account.status === 'Breached' || depositBlocked || busyTrade}
+                      disabled={account.status === 'Breached' || busyTrade}
                       onClick={() => void handleSimulateTrade(true)}
                       className="py-2 px-3 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 text-[#062419] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
@@ -1687,7 +1380,7 @@ export function TraderPortal({
 
                     <button
                       type="button"
-                      disabled={account.status === 'Breached' || depositBlocked || busyTrade}
+                      disabled={account.status === 'Breached' || busyTrade}
                       onClick={() => void handleSimulateTrade(false)}
                       className="py-2 px-3 rounded-lg bg-[#1A222D] hover:bg-[#232D3B] disabled:opacity-40 text-rose-300 border border-[#2B3748] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
@@ -1766,108 +1459,6 @@ export function TraderPortal({
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* AK AI Supervisor — Autonomous 24/7 Rules & Risk Desk */}
-          <div className="rounded-xl border border-[#1E2633] bg-[#11161D] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1E2633]">
-              <div className="flex items-center gap-2.5">
-                <Bot className="w-4 h-4 text-emerald-400" />
-                <div>
-                  <h2 className="text-sm font-semibold text-[#F8FAFC]">
-                    {lang === 'bn'
-                      ? 'AK AI সুপারভাইজার — ২৪/৭ স্বয়ংক্রিয় রুলস ডেস্ক'
-                      : 'AK AI Supervisor — 24/7 Autonomous Rules Desk'}
-                  </h2>
-                  <p className="text-[11px] text-[#8B98A9]">
-                    {lang === 'bn'
-                      ? 'অ্যাডমিন অফলাইনে থাকলেও আপনার লাইভ অ্যাকাউন্ট রুলস, ড্রডাউন ও পেআউট প্রশ্ন তাৎক্ষণিক সমাধান করে।'
-                      : 'Instant rule verification, drawdown checks, and 10-day payout guidance even when Admin is offline.'}
-                  </p>
-                </div>
-              </div>
-              <span className="text-[11px] font-mono-tabular text-emerald-400">
-                {lang === 'bn' ? '২৪/৭ সক্রিয়' : '24/7 Active'}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {(lang === 'bn'
-                ? [
-                    'আমার বর্তমান অ্যাকাউন্টের Stop-Out ফ্লোর ও নিরাপদ লট লিমিট কত?',
-                    'পেআউট পেতে কত দিন অপেক্ষা করতে হবে এবং কী শর্ত রয়েছে?',
-                    'রুলস ভঙ্গ করলে ট্রেড কি অটোমেটিক ক্লোজ হবে?',
-                  ]
-                : [
-                    'What is my current Stop-Out floor and safe max lot limit?',
-                    'When can I withdraw profit under the 10-day payout cycle?',
-                    'How does automatic trade closure protect drawdown limits?',
-                  ]
-              ).map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={aiBusy}
-                  onClick={() => void handleAskAiSupervisor(preset)}
-                  className="px-3 py-1.5 rounded-lg border border-[#1E2633] bg-[#090C10] hover:border-emerald-500/40 text-[11px] text-[#CBD5E1] transition-colors cursor-pointer"
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleAskAiSupervisor();
-              }}
-              className="flex flex-col sm:flex-row gap-2.5"
-            >
-              <input
-                type="text"
-                value={aiQuestion}
-                onChange={(e) => setAiQuestion(e.target.value)}
-                placeholder={
-                  lang === 'bn'
-                    ? 'ট্রেডিং রুলস, লট লিমিট, ফ্রি ট্রায়াল বা পেআউট সম্পর্কে প্রশ্ন লিখুন...'
-                    : 'Ask AK AI Supervisor about trading rules, drawdown, or payouts...'
-                }
-                className="flex-1 px-3.5 py-2.5 text-xs bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
-              />
-              <button
-                type="submit"
-                disabled={aiBusy || aiQuestion.trim().length < 2}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 text-[#062419] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>
-                  {aiBusy
-                    ? lang === 'bn'
-                      ? 'বিশ্লেষণ হচ্ছে...'
-                      : 'Analyzing...'
-                    : lang === 'bn'
-                      ? 'জিজ্ঞাসা করুন'
-                      : 'Ask Supervisor'}
-                </span>
-              </button>
-            </form>
-
-            {aiError && (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-                {aiError}
-              </div>
-            )}
-
-            {aiReply && (
-              <div className="rounded-lg border border-emerald-500/30 bg-[#090C10] p-4 space-y-1.5">
-                <div className="text-[11px] font-semibold text-emerald-400">
-                  AK AI Supervisor
-                </div>
-                <p className="text-xs text-[#E2E8F0] leading-relaxed whitespace-pre-line">
-                  {aiReply}
-                </p>
-              </div>
-            )}
           </div>
 
           {/* Trade Ledger & Payout Log */}
@@ -1981,57 +1572,36 @@ export function TraderPortal({
       {/* Tab 2: Payments, 10-Day Payouts & Affiliate Program */}
       {portalTab === 'billing' && (
         <div className="space-y-6">
-          {/* 4-Tier Partner Affiliate Card */}
-          <div className="rounded-xl border border-[#1E2633] bg-[#11161D] p-5 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h2 className="text-sm font-bold text-[#F8FAFC]">
-                  {lang === 'bn'
-                    ? '৪-স্তরের অ্যাফিলিয়েট ও পার্টনার প্রোগ্রাম (১০% – ২০%)'
-                    : '4-Tier Partner Affiliate & Referral Program (10% – 20%)'}
-                </h2>
-                <p className="text-xs text-[#8B98A9]">
-                  {lang === 'bn'
-                    ? 'আপনার রেফারেল লিংক শেয়ার করে প্রতিটি চ্যালেঞ্জ অর্ডারে ২০% পর্যন্ত কমিশন আয় করুন।'
-                    : 'Share your partner link to earn up to 20% commission across Bronze, Silver, Gold, and Platinum tiers.'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 bg-[#090C10] border border-[#1E2633] rounded-lg px-3 py-2 shrink-0">
-                <span className="text-xs font-mono-tabular text-[#CBD5E1] max-w-[240px] truncate">
-                  {affiliateLink}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(affiliateLink);
-                    setCopiedRef(true);
-                    setTimeout(() => setCopiedRef(false), 1500);
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 shrink-0 cursor-pointer"
-                >
-                  {copiedRef ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedRef ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
+          {/* 15% Partner Affiliate Card */}
+          <div className="rounded-xl border border-[#1E2633] bg-[#11161D] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
+                {lang === 'bn'
+                  ? '১৫% অ্যাফিলিয়েট ও পার্টনার প্রোগ্রাম'
+                  : '15% Partner Affiliate & Referral Program'}
+              </h2>
+              <p className="text-xs text-[#8B98A9]">
+                {lang === 'bn'
+                  ? 'আপনার রেফারেল লিংক শেয়ার করে প্রতিটি চ্যালেঞ্জ অর্ডারে ১৫% কমিশন এবং ফান্ডেড পেআউটে রয়্যালটি আয় করুন।'
+                  : 'Share your partner link to earn 15% commission on every referred evaluation challenge.'}
+              </p>
             </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#1E2633]">
-              {AFFILIATE_TIERS.map((tier) => (
-                <div
-                  key={tier.id}
-                  className="rounded-lg border border-[#1E2633] bg-[#090C10] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div>
-                    <div className="font-semibold text-[#F1F5F9]">
-                      {lang === 'bn' ? tier.nameBn : tier.name}
-                    </div>
-                    <div className="text-[11px] text-[#8B98A9]">{tier.range} refs</div>
-                  </div>
-                  <span className="font-mono-tabular font-bold text-emerald-400">
-                    {tier.ratePct}%
-                  </span>
-                </div>
-              ))}
+            <div className="flex items-center gap-2 bg-[#090C10] border border-[#1E2633] rounded-lg px-3 py-2">
+              <span className="text-xs font-mono-tabular text-[#CBD5E1] max-w-[240px] truncate">
+                {affiliateLink}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(affiliateLink);
+                  setCopiedRef(true);
+                  setTimeout(() => setCopiedRef(false), 1500);
+                }}
+                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300 shrink-0 cursor-pointer"
+              >
+                {copiedRef ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedRef ? 'Copied' : 'Copy'}</span>
+              </button>
             </div>
           </div>
 
@@ -2226,7 +1796,6 @@ export function TraderPortal({
                   >
                     <option value="bKash">bKash</option>
                     <option value="Nagad">Nagad</option>
-                    <option value="USDT (BEP20)">USDT (BEP20)</option>
                     <option value="USDT (TRC20)">USDT (TRC20)</option>
                     <option value="Wise">Wise</option>
                     <option value="Bank Wire">Bank Wire</option>
@@ -2239,7 +1808,7 @@ export function TraderPortal({
                     type="text"
                     value={kycDestination}
                     onChange={(e) => setKycDestination(e.target.value)}
-                    placeholder="018... / BEP20 (0x...)"
+                    placeholder="017... / TRC20 Address"
                     className="w-full px-3 py-2 text-sm bg-[#090C10] border border-[#1E2633] rounded-lg text-[#F1F5F9] focus:outline-none focus:border-emerald-400"
                   />
                 </div>
@@ -2361,11 +1930,6 @@ export function TraderPortal({
                       </span>
                     </div>
                     <p className="text-[#8B98A9]">{tk.message}</p>
-                    {tk.aiAutoReply && (
-                      <div className="pt-1.5 border-t border-[#1E2633] text-sky-300 whitespace-pre-line">
-                        AK AI Supervisor: {tk.aiAutoReply}
-                      </div>
-                    )}
                     {tk.adminReply && (
                       <div className="pt-1.5 border-t border-[#1E2633] text-emerald-300">
                         Admin Reply: {tk.adminReply}
@@ -2399,7 +1963,7 @@ export function TraderPortal({
 
             <div className="space-y-2">
               <div className="text-xs font-mono-tabular text-emerald-400 tracking-widest">
-                {(siteConfig.brandName || 'AK Faunded Capital').toUpperCase()} · OFFICIAL ALLOCATION CERTIFICATE
+                AK FAUNDED CAPITAL · OFFICIAL ALLOCATION CERTIFICATE
               </div>
               <h3 className="text-2xl font-bold text-[#F8FAFC]">
                 Funded Proprietary Trader
@@ -2414,40 +1978,18 @@ export function TraderPortal({
               <div className="text-sm font-mono-tabular text-emerald-400 pt-2">
                 {formatUsd(account.initialBalance)} Allocation · {account.profitSplitPct}% Profit Split · {account.accountNumber}
               </div>
-              <div className="text-xs font-mono-tabular text-[#94A3B8] pt-1">
-                Verification ID: CERT-{account.accountNumber}-AK
-              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#8B98A9]">
+            <div className="flex items-center justify-between text-xs text-[#8B98A9]">
               <span>Issued: {account.createdAt}</span>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const verifyUrl = `${window.location.origin}/?cert=CERT-${account.accountNumber}-AK`;
-                    void navigator.clipboard?.writeText(verifyUrl);
-                    setCopiedCertLink(true);
-                    setTimeout(() => setCopiedCertLink(false), 1500);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#2B3748] bg-[#141B24] hover:border-emerald-400/60 text-[#F1F5F9] font-medium cursor-pointer"
-                >
-                  {copiedCertLink ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-emerald-400" />
-                  )}
-                  <span>{copiedCertLink ? 'Link Copied' : 'Copy Verify Link'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-400 text-[#062419] font-semibold cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print Certificate</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-400 text-[#062419] font-semibold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Certificate</span>
+              </button>
             </div>
           </div>
         </div>

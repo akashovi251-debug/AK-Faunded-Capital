@@ -22,7 +22,7 @@
         "country": { "type": "string", "minLength": 2, "maxLength": 80 },
         "idType": { "type": "string", "enum": ["NID", "Passport", "Driving License"] },
         "idNumber": { "type": "string", "minLength": 4, "maxLength": 64 },
-        "defaultPayoutMethod": { "type": "string", "enum": ["USDT (BEP20)", "USDT (TRC20)", "bKash", "Nagad", "Wise", "Bank Wire"] },
+        "defaultPayoutMethod": { "type": "string", "enum": ["USDT (TRC20)", "bKash", "Nagad", "Wise", "Bank Wire"] },
         "payoutDestination": { "type": "string", "minLength": 4, "maxLength": 160 },
         "kycStatus": { "type": "string", "enum": ["unverified", "pending", "verified"] },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -52,7 +52,7 @@
         "platform": { "type": "string", "enum": ["MetaTrader 5", "cTrader", "Match-Trader"] },
         "amountUsd": { "type": "number" },
         "promoCode": { "type": "string", "maxLength": 32 },
-        "paymentMethod": { "type": "string", "enum": ["bKash", "Nagad", "USDT (BEP20)", "Bank Transfer", "Card / Stripe", "USDT (TRC20)", "Wise"] },
+        "paymentMethod": { "type": "string", "enum": ["Card / Stripe", "bKash", "Nagad", "USDT (TRC20)", "Wise"] },
         "gatewayReference": { "type": "string", "minLength": 4, "maxLength": 128 },
         "paymentStatus": { "type": "string", "enum": ["verified", "pending", "refunded"] },
         "accountId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -71,7 +71,6 @@
         "program": { "type": "string", "enum": ["two-step", "one-step", "instant", "free-trial"] },
         "stage": { "type": "string", "enum": ["Phase 1", "Phase 2", "Funded", "Free Trial"] },
         "status": { "type": "string", "enum": ["Active", "Target Met", "Breached"] },
-        "bookMode": { "type": "string", "enum": ["B-Book", "A-Book"] },
         "platform": { "type": "string", "enum": ["MetaTrader 5", "cTrader", "Match-Trader"] },
         "initialBalance": { "type": "number" },
         "balance": { "type": "number" },
@@ -124,7 +123,7 @@
         "accountNumber": { "type": "string", "minLength": 5, "maxLength": 32 },
         "traderName": { "type": "string", "minLength": 2, "maxLength": 120 },
         "amountUsd": { "type": "number" },
-        "method": { "type": "string", "enum": ["USDT (BEP20)", "USDT (TRC20)", "bKash", "Nagad", "Wise", "Bank Wire"] },
+        "method": { "type": "string", "enum": ["USDT (TRC20)", "bKash", "Nagad", "Wise", "Bank Wire"] },
         "destination": { "type": "string", "minLength": 4, "maxLength": 160 },
         "status": { "type": "string", "enum": ["Processing", "Settled", "Rejected"] },
         "reference": { "type": "string", "minLength": 4, "maxLength": 64 },
@@ -145,63 +144,10 @@
         "message": { "type": "string", "minLength": 5, "maxLength": 1500 },
         "status": { "type": "string", "enum": ["Open", "Resolved"] },
         "adminReply": { "type": "string", "maxLength": 1500 },
-        "aiAutoReply": { "type": "string", "maxLength": 1500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "traderName", "subject", "category", "message", "status", "adminReply", "createdAt", "updatedAt"]
-    },
-    "UsedPaymentRef": {
-      "title": "UsedPaymentRef",
-      "description": "Global transaction reference lock preventing cross-account TrxID or TXID replay",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "gatewayReference": { "type": "string", "minLength": 4, "maxLength": 120, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "paymentMethod": { "type": "string", "enum": ["bKash", "Nagad", "USDT (BEP20)", "Bank Transfer", "Card / Stripe", "USDT (TRC20)", "Wise"] },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "orderId", "gatewayReference", "paymentMethod", "createdAt"]
-    },
-    "SiteConfig": {
-      "title": "SiteConfig",
-      "description": "Global A-to-Z firm configuration controlled exclusively by Admin",
-      "type": "object",
-      "properties": {
-        "brandName": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "announcementBn": { "type": "string", "maxLength": 300 },
-        "announcementEn": { "type": "string", "maxLength": 300 },
-        "heroHeadlineBn": { "type": "string", "minLength": 4, "maxLength": 240 },
-        "heroHeadlineEn": { "type": "string", "minLength": 4, "maxLength": 240 },
-        "heroSubheadlineBn": { "type": "string", "maxLength": 600 },
-        "heroSubheadlineEn": { "type": "string", "maxLength": 600 },
-        "footerCopyright": { "type": "string", "maxLength": 160 },
-        "allowNewOrders": { "type": "boolean" },
-        "allowFreeTrial": { "type": "boolean" },
-        "payoutsEnabled": { "type": "boolean" },
-        "requireKycForPayout": { "type": "boolean" },
-        "bkashEnabled": { "type": "boolean" },
-        "bkashNumber": { "type": "string", "maxLength": 32 },
-        "nagadEnabled": { "type": "boolean" },
-        "nagadNumber": { "type": "string", "maxLength": 32 },
-        "binanceEnabled": { "type": "boolean" },
-        "binanceAddress": { "type": "string", "maxLength": 160 },
-        "binanceNetwork": { "type": "string", "maxLength": 80 },
-        "bankEnabled": { "type": "boolean" },
-        "bankName": { "type": "string", "maxLength": 120 },
-        "bankAccountName": { "type": "string", "maxLength": 120 },
-        "bankAccountNumber": { "type": "string", "maxLength": 64 },
-        "bdtRate": { "type": "number" },
-        "promoCode": { "type": "string", "maxLength": 32 },
-        "promoDiscountPct": { "type": "number" },
-        "payoutReservePct": { "type": "number" },
-        "appDownloadUrl": { "type": "string", "maxLength": 500 },
-        "programFees": { "type": "object" },
-        "programRules": { "type": "object" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["brandName", "announcementBn", "announcementEn", "heroHeadlineBn", "heroHeadlineEn", "heroSubheadlineBn", "heroSubheadlineEn", "footerCopyright", "allowNewOrders", "allowFreeTrial", "payoutsEnabled", "requireKycForPayout", "bkashEnabled", "bkashNumber", "nagadEnabled", "nagadNumber", "binanceEnabled", "binanceAddress", "binanceNetwork", "bankEnabled", "bankName", "bankAccountName", "bankAccountNumber", "bdtRate", "promoCode", "promoDiscountPct", "programFees", "programRules", "updatedAt"]
     }
   },
   "firestore": {
@@ -216,10 +162,6 @@
     "/freeTrialClaims/{userId}": {
       "schema": { "$ref": "#/entities/FreeTrialClaim" },
       "description": "One-time $10,000 free demo trial claim record per user"
-    },
-    "/usedPaymentRefs/{refId}": {
-      "schema": { "$ref": "#/entities/UsedPaymentRef" },
-      "description": "Global uniqueness lock for deposit payment references (Admin readable only)"
     },
     "/paymentOrders/{orderId}": {
       "schema": { "$ref": "#/entities/PaymentOrder" },
@@ -240,10 +182,6 @@
     "/supportTickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SupportTicket" },
       "description": "Trader support tickets and admin replies"
-    },
-    "/siteSettings/{settingId}": {
-      "schema": { "$ref": "#/entities/SiteConfig" },
-      "description": "Global site branding, pricing, rules, and payment gateway configuration editable only by Admin"
     }
   }
 }

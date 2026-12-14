@@ -3,7 +3,6 @@ import {
   ChallengeProgramId,
   ChallengeRuleSpec,
   FundedAccount,
-  SiteConfig,
   VerifiedPayoutItem,
 } from '../types/trading';
 
@@ -116,26 +115,6 @@ export const ECONOMIC_EVENTS = [
   { id: 'ev-5', timeUtc: '07:00 UTC', currency: 'GBP', event: 'UK GDP m/m', impact: 'Medium', forecast: '0.2%', previous: '0.1%' },
 ];
 
-export const CURRENCY_META = {
-  USD: { symbol: '$', rate: 1, label: 'USD ($)' },
-  EUR: { symbol: '€', rate: 0.92, label: 'EUR (€)' },
-  GBP: { symbol: '£', rate: 0.79, label: 'GBP (£)' },
-} as const;
-
-export const AFFILIATE_TIERS = [
-  { id: 'bronze', name: 'Bronze Partner', nameBn: 'ব্রোঞ্জ পার্টনার', range: '1–9', minRefs: 1, ratePct: 10 },
-  { id: 'silver', name: 'Silver Partner', nameBn: 'সিলভার পার্টনার', range: '10–24', minRefs: 10, ratePct: 12.5 },
-  { id: 'gold', name: 'Gold Partner', nameBn: 'গোল্ড পার্টনার', range: '25–49', minRefs: 25, ratePct: 15 },
-  { id: 'platinum', name: 'Platinum Partner', nameBn: 'প্ল্যাটিনাম পার্টনার', range: '50+', minRefs: 50, ratePct: 20 },
-] as const;
-
-export const COMPETITION_PRIZES = [
-  { rankEn: '1st Place', rankBn: '১ম স্থান', rewardEn: '$100,000 2-Step Challenge + $500 Cash', rewardBn: '$১০০,০০০ ২-স্টেপ চ্যালেঞ্জ + $৫০০ ক্যাশ' },
-  { rankEn: '2nd Place', rankBn: '২য় স্থান', rewardEn: '$50,000 2-Step Challenge + $250 Cash', rewardBn: '$৫০,০০০ ২-স্টেপ চ্যালেঞ্জ + $২৫০ ক্যাশ' },
-  { rankEn: '3rd Place', rankBn: '৩য় স্থান', rewardEn: '$25,000 2-Step Challenge + $100 Cash', rewardBn: '$২৫,০০০ ২-স্টেপ চ্যালেঞ্জ + $১০০ ক্যাশ' },
-  { rankEn: '4th – 10th Place', rankBn: '৪র্থ – ১০ম স্থান', rewardEn: '$5,000 2-Step Evaluation Account', rewardBn: '$৫,০০০ ২-স্টেপ ইভ্যালুয়েশন অ্যাকাউন্ট' },
-];
-
 export const VERIFIED_PAYOUTS: VerifiedPayoutItem[] = [
   {
     id: 'vp-1',
@@ -143,7 +122,7 @@ export const VERIFIED_PAYOUTS: VerifiedPayoutItem[] = [
     country: 'Bangladesh',
     accountSize: 100000,
     payoutAmount: 8420,
-    method: 'USDT (BEP20)',
+    method: 'USDT (TRC20)',
     processingHours: 6,
     settledDate: '2026-12-06',
   },
@@ -207,7 +186,6 @@ export const INITIAL_ACCOUNTS: FundedAccount[] = [
     program: 'two-step',
     stage: 'Phase 1',
     status: 'Active',
-    bookMode: 'B-Book',
     platform: 'MetaTrader 5',
     initialBalance: 100000,
     balance: 105420,
@@ -281,7 +259,6 @@ export const INITIAL_ACCOUNTS: FundedAccount[] = [
     program: 'one-step',
     stage: 'Funded',
     status: 'Active',
-    bookMode: 'B-Book',
     platform: 'cTrader',
     initialBalance: 50000,
     balance: 54350,
@@ -499,23 +476,11 @@ export const COPY = {
         },
         {
           q: 'পেআউট কত দিন পর পর এবং কোন মাধ্যমে পাওয়া যায়?',
-          a: 'সকল ফান্ডেড অ্যাকাউন্টে প্রতি ১০ দিন পর পর পেআউট রিকোয়েস্ট করা যায় (৫-দিন আপগ্রেড নেওয়া থাকলে ৫ দিন পর পর)। bKash, Nagad, USDT (BEP20 / TRC20), Wise ও ব্যাংক ওয়্যারে পেআউট নেওয়া যায়।',
+          a: 'সকল ফান্ডেড অ্যাকাউন্টে প্রতি ১০ দিন পর পর পেআউট রিকোয়েস্ট করা যায় (৫-দিন আপগ্রেড নেওয়া থাকলে ৫ দিন পর পর)। bKash, Nagad, USDT (TRC20), Wise ও ব্যাংক ওয়্যারে পেআউট নেওয়া যায়।',
         },
         {
           q: 'ড্রডাউন ভঙ্গ হলে বা অ্যাকাউন্ট হারিয়ে গেলে কী হয়?',
           a: 'দৈনিক বা সর্বোচ্চ ড্রডাউন সীমা অতিক্রম করলে অ্যাকাউন্টটি স্বয়ংক্রিয়ভাবে বন্ধ হয়ে যায়, তবে আপনার ব্যক্তিগত কোনো অর্থ বা ঋণের দায় থাকে না। নতুন চ্যালেঞ্জ নিতে ১০% রিট্রাই ডিসকাউন্ট দেওয়া হয়।',
-        },
-        {
-          q: 'মাসিক ফ্রি ট্রেডিং প্রতিযোগিতায় কীভাবে অংশ নেওয়া যায়?',
-          a: 'প্রতি মাসে $১০০,০০০ ডেমো ব্যালেন্স নিয়ে ট্রেডিং প্রতিযোগিতা অনুষ্ঠিত হয় (৪% দৈনিক ও ৮% সর্বোচ্চ ড্রডাউন)। সেরা ১০ জন ট্রেডার বিনামূল্যে $৫,০০০ থেকে $১০০,০০০ ফান্ডিং চ্যালেঞ্জ ও ক্যাশ পুরস্কার জিততে পারেন।',
-        },
-        {
-          q: 'অ্যাফিলিয়েট পার্টনার প্রোগ্রামে কত শতাংশ কমিশন পাওয়া যায়?',
-          a: 'রেফারেল সংখ্যার ওপর ভিত্তি করে ব্রোঞ্জ (১০%), সিলভার (১২.৫%), গোল্ড (১৫%) এবং প্ল্যাটিনাম (২০%) পর্যন্ত আজীবন পার্টনার কমিশন দেওয়া হয়।',
-        },
-        {
-          q: '২৪-ঘণ্টায় পেআউট গ্যারান্টি ও কনসিস্টেন্সি স্কোর কীভাবে কাজ করে?',
-          a: 'অ্যাডমিন অনুমোদনের পর পেআউট ২৪ ঘণ্টার মধ্যে সেটেল না হলে অতিরিক্ত +১০% বোনাস যোগ হয়। পাশাপাশি পোর্টালে রিয়েল-টাইম উইন রেট, প্রফিট ফ্যাক্টর এবং কনসিস্টেন্সি স্কোর দেখা যায়।',
         },
       ],
     },
@@ -538,13 +503,13 @@ export const COPY = {
       totalPayable: 'মোট পরিশোধযোগ্য ফি',
       nextBtn: 'পেমেন্ট গেটওয়েতে এগিয়ে যান',
       backBtn: 'পেছনে যান',
-      confirmBtn: 'পেমেন্ট তথ্য জমা ও অ্যাকাউন্ট চালু করুন',
+      confirmBtn: 'পেমেন্ট যাচাই ও অ্যাকাউন্ট চালু করুন',
       cancelBtn: 'বাতিল',
       authRequiredTitle: 'লাইভ ডাটাবেজে সেভ করতে Google সাইন-ইন করুন',
       authRequiredDesc: 'আপনার পেমেন্ট অর্ডার, ট্রেডিং অ্যাকাউন্ট ও পেআউট হিস্ট্রি ক্লাউড ডাটাবেজে সুরক্ষিত রাখতে সাইন-ইন প্রয়োজন।',
       signInBtn: 'Google দিয়ে সাইন-ইন করুন',
-      successTitle: 'পেমেন্ট রেফারেন্স জমা ও অ্যাকাউন্ট চালু হয়েছে',
-      successDesc: 'অ্যাকাউন্ট নম্বর {acc} এবং অর্ডার রসিদ আপনার লাইভ ট্রেডার পোর্টালে যুক্ত হয়েছে (পেমেন্ট অ্যাডমিন/AI ডেস্কে যাচাইাধীন)।',
+      successTitle: 'পেমেন্ট সফল ও অ্যাকাউন্ট অ্যাক্টিভেট হয়েছে!',
+      successDesc: 'অ্যাকাউন্ট নম্বর {acc} এবং অর্ডার রসিদ আপনার লাইভ ট্রেডার পোর্টালে যুক্ত হয়েছে।',
       openPortalBtn: 'লাইভ ট্রেডার পোর্টালে প্রবেশ করুন',
     },
     portal: {
@@ -763,23 +728,11 @@ export const COPY = {
         },
         {
           q: 'How often can funded traders withdraw profits?',
-          a: 'Standard payout cadence across all programs is every 10 days (or every 5 days with the Fast Payout upgrade) via bKash, Nagad, USDT (BEP20 / TRC20), Wise, or Bank Wire.',
+          a: 'Standard payout cadence across all programs is every 10 days (or every 5 days with the Fast Payout upgrade) via bKash, Nagad, USDT (TRC20), Wise, or Bank Wire.',
         },
         {
           q: 'What happens if a drawdown limit is breached?',
           a: 'Exceeding either the daily loss limit or maximum overall drawdown closes the evaluation account with zero personal financial liability. Retries include a 10% fee credit.',
-        },
-        {
-          q: 'How do Monthly Trading Competitions work?',
-          a: 'Each month traders compete on a $100,000 demo competition account under 4% daily and 8% max drawdown rules. Top 10 finishers win funded challenge accounts ($5K to $100K) and cash rewards.',
-        },
-        {
-          q: 'How do Affiliate Partner Commission tiers scale?',
-          a: 'Partners start at Bronze (10% for 1–9 referrals) and automatically unlock Silver (12.5%), Gold (15%), and Platinum (20% for 50+ referrals) inside the Trader Portal.',
-        },
-        {
-          q: 'How does the 24-Hour Payout Guarantee & Consistency Score work?',
-          a: 'Approved payouts are settled within 24 hours—or receive an extra +10% late-settlement bonus. Your live Trader Portal also tracks Win Rate, Profit Factor, and single-day Consistency Score.',
         },
       ],
     },
@@ -802,13 +755,13 @@ export const COPY = {
       totalPayable: 'Total Payable Fee',
       nextBtn: 'Continue to Payment Gateway',
       backBtn: 'Back',
-      confirmBtn: 'Submit Payment & Activate Account',
+      confirmBtn: 'Verify Payment & Activate Account',
       cancelBtn: 'Cancel',
       authRequiredTitle: 'Sign in with Google to Provision Live Account',
       authRequiredDesc: 'Your payment receipt, funded account credentials, and payout ledger are saved securely to your live Firestore profile.',
       signInBtn: 'Sign in with Google',
-      successTitle: 'Payment Submitted & Account Active',
-      successDesc: 'Account {acc} and your payment reference are now live in your Trader Portal (pending desk verification).',
+      successTitle: 'Payment Verified & Account Active',
+      successDesc: 'Account {acc} and payment invoice are now live in your Trader Portal.',
       openPortalBtn: 'Open Live Trader Portal',
     },
     portal: {
@@ -865,72 +818,3 @@ export const COPY = {
     },
   },
 } as const;
-
-export const DEFAULT_SITE_CONFIG: SiteConfig = {
-  brandName: 'AK Faunded Capital',
-  announcementBn:
-    'স্টার্টিং $20 স্পেশাল · প্রতি ১০ দিনে পেআউট · নতুনদের জন্য $10,000 ফ্রি ডেমো ট্রায়াল',
-  announcementEn:
-    'Starting $20 Special · Payouts Every 10 Days · Free $10,000 Demo Trial for New Traders',
-  heroHeadlineBn: 'মাত্র $২০ স্পেশাল ফান্ডিংয়ে শুরু করুন, পেআউট পান প্রতি ১০ দিনে',
-  heroHeadlineEn: 'Start From $20 Special Funding With Payouts Every 10 Days',
-  heroSubheadlineBn:
-    'নতুন ট্রেডারদের জন্য ১-বার সম্পূর্ণ ফ্রিতে $১০,০০০ ডেমো ট্রায়াল ব্যালেন্স। মূল্যায়ন সম্পন্ন করে $২০০,০০০ পর্যন্ত ফান্ডেড অ্যাকাউন্ট নিন এবং ৯০% পর্যন্ত লাভ রাখুন bKash, Nagad, Binance USDT ও ব্যাংকে।',
-  heroSubheadlineEn:
-    'New traders get a one-time $10,000 Free Demo Trial with zero card required. Pass an evaluation to scale up to $2,000,000, retain up to 90% of profits, and settle every 10 days via bKash, Nagad, Binance USDT, or Bank Transfer.',
-  footerCopyright: '© 2026 AK Faunded Capital. All rights reserved.',
-  allowNewOrders: true,
-  allowFreeTrial: true,
-  payoutsEnabled: true,
-  requireKycForPayout: false,
-  bkashEnabled: true,
-  bkashNumber: '01876026538',
-  nagadEnabled: true,
-  nagadNumber: '01876026538',
-  binanceEnabled: true,
-  binanceAddress: '0x126a6924b7e4b6Da0dA8fC37E951e7Bb82f84A1e',
-  binanceNetwork: 'BNB Smart Chain (BEP20)',
-  bankEnabled: true,
-  bankName: 'Midland Bank PLC (MDB e-Saver)',
-  bankAccountName: 'MOHAMMAD AKASH MIA',
-  bankAccountNumber: '5510-1750007453',
-  bdtRate: 120,
-  promoCode: 'AK10',
-  promoDiscountPct: 10,
-  payoutReservePct: 40,
-  appDownloadUrl: '',
-  programFees: {
-    'two-step': { ...CHALLENGE_SPECS['two-step'].feesBySize },
-    'one-step': { ...CHALLENGE_SPECS['one-step'].feesBySize },
-    instant: { ...CHALLENGE_SPECS.instant.feesBySize },
-  },
-  programRules: {
-    'two-step': {
-      phase1TargetPct: CHALLENGE_SPECS['two-step'].phase1TargetPct,
-      phase2TargetPct: CHALLENGE_SPECS['two-step'].phase2TargetPct,
-      dailyLossPct: CHALLENGE_SPECS['two-step'].dailyLossPct,
-      maxDrawdownPct: CHALLENGE_SPECS['two-step'].maxDrawdownPct,
-      minTradingDays: CHALLENGE_SPECS['two-step'].minTradingDays,
-      baseSplitPct: CHALLENGE_SPECS['two-step'].baseSplitPct,
-      payoutCadenceDays: CHALLENGE_SPECS['two-step'].payoutCadenceDays,
-    },
-    'one-step': {
-      phase1TargetPct: CHALLENGE_SPECS['one-step'].phase1TargetPct,
-      phase2TargetPct: CHALLENGE_SPECS['one-step'].phase2TargetPct,
-      dailyLossPct: CHALLENGE_SPECS['one-step'].dailyLossPct,
-      maxDrawdownPct: CHALLENGE_SPECS['one-step'].maxDrawdownPct,
-      minTradingDays: CHALLENGE_SPECS['one-step'].minTradingDays,
-      baseSplitPct: CHALLENGE_SPECS['one-step'].baseSplitPct,
-      payoutCadenceDays: CHALLENGE_SPECS['one-step'].payoutCadenceDays,
-    },
-    instant: {
-      phase1TargetPct: CHALLENGE_SPECS.instant.phase1TargetPct,
-      phase2TargetPct: CHALLENGE_SPECS.instant.phase2TargetPct,
-      dailyLossPct: CHALLENGE_SPECS.instant.dailyLossPct,
-      maxDrawdownPct: CHALLENGE_SPECS.instant.maxDrawdownPct,
-      minTradingDays: CHALLENGE_SPECS.instant.minTradingDays,
-      baseSplitPct: CHALLENGE_SPECS.instant.baseSplitPct,
-      payoutCadenceDays: CHALLENGE_SPECS.instant.payoutCadenceDays,
-    },
-  },
-};

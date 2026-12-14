@@ -8,21 +8,18 @@ import {
 import { AdminPanel } from './components/AdminPanel';
 import { ChallengeConfigurator } from './components/ChallengeConfigurator';
 import { CheckoutModal } from './components/CheckoutModal';
-import { CompetitionAndAffiliateSection } from './components/CompetitionAndAffiliateSection';
 import { FaqAndFooter } from './components/FaqAndFooter';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { PayoutScalingSection } from './components/PayoutScalingSection';
 import { ProofAndPayouts } from './components/ProofAndPayouts';
-import { OfflineIndicator } from './components/PWAInstallUI';
 import { TraderPortal } from './components/TraderPortal';
-import { COPY, DEFAULT_SITE_CONFIG, INITIAL_ACCOUNTS } from './data/propFirmData';
+import { COPY, INITIAL_ACCOUNTS } from './data/propFirmData';
 import { ADMIN_EMAIL, auth, googleProvider } from './lib/firebase';
 import {
   checkFreeTrialClaimed,
   claimFreeTrialAccountBatch,
   ensureUserProfile,
-  subscribeSiteConfig,
   subscribeUserAccounts,
   subscribeUserOrders,
   subscribeUserPayouts,
@@ -35,7 +32,6 @@ import {
   PaidProgramId,
   PaymentOrder,
   PayoutRecord,
-  SiteConfig,
   SupportTicket,
   TradingPlatform,
   ViewMode,
@@ -46,9 +42,6 @@ const STORAGE_KEY = 'akash_funded_demo_v2';
 export default function App() {
   const [lang, setLang] = useState<Language>('bn');
   const [viewMode, setViewMode] = useState<ViewMode>('landing');
-  const [portalDefaultTab, setPortalDefaultTab] = useState<'terminal' | 'billing' | 'kyc'>('terminal');
-  const [certLookupParam, setCertLookupParam] = useState<string>('');
-  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
 
   // Firebase Auth State
   const [authReady, setAuthReady] = useState(false);
@@ -96,43 +89,16 @@ export default function App() {
     INITIAL_ACCOUNTS[0].id
   );
 
-  // Auth Listener & Live Site Settings Listener + URL Query Capture (?ref= / ?cert=)
+  // Auth Listener
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const refCode = params.get('ref');
-      if (refCode) {
-        const cleanRef = refCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-        if (cleanRef.length >= 2) {
-          localStorage.setItem('ak_ref_code', cleanRef);
-        }
-      }
-      const certCode = params.get('cert');
-      if (certCode) {
-        const cleanCert = certCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-        if (cleanCert.length >= 4) {
-          setCertLookupParam(cleanCert);
-          setTimeout(() => {
-            document.getElementById('payouts')?.scrollIntoView({ behavior: 'smooth' });
-          }, 120);
-        }
-      }
-    } catch {
-      // ignore URL or storage errors
-    }
-
-    const unsubSite = subscribeSiteConfig(setSiteConfig);
-    const unsubAuth = onAuthStateChanged(auth, (firebaseUser) => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
       if (firebaseUser) {
         void ensureUserProfile(firebaseUser);
       }
     });
-    return () => {
-      unsubSite();
-      unsubAuth();
-    };
+    return unsub;
   }, []);
 
   // Firestore Live Subscriptions (gated on authReady + user)
@@ -178,39 +144,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    try {
-      const origin = window.location.origin;
-      const canonicalHref = `${origin}${window.location.pathname}`;
-      const ogImageUrl = `${origin}/og-image.jpg`;
-
-      let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-      if (!canonicalLink) {
-        canonicalLink = document.createElement('link');
-        canonicalLink.rel = 'canonical';
-        document.head.appendChild(canonicalLink);
-      }
-      canonicalLink.href = canonicalHref;
-
-      const setMetaContent = (attr: 'property' | 'name', key: string, value: string) => {
-        let tag = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
-        if (!tag) {
-          tag = document.createElement('meta');
-          tag.setAttribute(attr, key);
-          document.head.appendChild(tag);
-        }
-        tag.content = value;
-      };
-
-      setMetaContent('property', 'og:url', canonicalHref);
-      setMetaContent('property', 'og:image', ogImageUrl);
-      setMetaContent('name', 'twitter:image', ogImageUrl);
-
-      const brand = (siteConfig.brandName || 'AK Faunded Capital').trim();
-      document.title = `${brand} – Funded Prop Trading Accounts`;
-    } catch {
-      // ignore DOM metadata errors
-    }
-  }, [lang, siteConfig.brandName]);
+  }, [lang]);
 
   const handleSignIn = async (): Promise<User | null> => {
     try {
@@ -231,7 +165,7 @@ export default function App() {
   };
 
   const handleClaimFreeTrial = async () => {
-    if (!siteConfig.allowFreeTrial || claimingTrial || freeTrialClaimed) return;
+    if (claimingTrial || freeTrialClaimed) return;
     setClaimingTrial(true);
     try {
       let activeUser = user;
@@ -282,8 +216,7 @@ export default function App() {
     }
   };
 
-  const handleOpenPortal = (targetTab: 'terminal' | 'billing' | 'kyc' = 'terminal') => {
-    setPortalDefaultTab(targetTab);
+  const handleOpenPortal = () => {
     setViewMode('portal');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -293,7 +226,6 @@ export default function App() {
     finalSplit: number,
     finalCadence: number
   ) => {
-    if (!siteConfig.allowNewOrders) return;
     setCheckoutPayload({
       fee: finalFee,
       split: finalSplit,
@@ -327,9 +259,8 @@ export default function App() {
       <Header
         lang={lang}
         viewMode={viewMode}
-        siteConfig={siteConfig}
         onNavigateSection={scrollToSection}
-        onOpenPortal={() => handleOpenPortal('terminal')}
+        onOpenPortal={handleOpenPortal}
         onGetFunded={() => scrollToSection('challenges')}
       />
 
@@ -340,7 +271,6 @@ export default function App() {
               lang={lang}
               viewMode={viewMode}
               user={user}
-              siteConfig={siteConfig}
               freeTrialClaimed={freeTrialClaimed}
               claimingTrial={claimingTrial}
               onSignIn={() => void handleSignIn()}
@@ -360,7 +290,6 @@ export default function App() {
 
             <ChallengeConfigurator
               lang={lang}
-              siteConfig={siteConfig}
               program={program}
               size={size}
               platform={platform}
@@ -375,33 +304,16 @@ export default function App() {
               onToggleWeekly={() => setUpgradeWeekly((p) => !p)}
               onProceedCheckout={handleProceedCheckout}
               onClaimFreeTrial={() => void handleClaimFreeTrial()}
-              onOpenPortal={() => handleOpenPortal('terminal')}
             />
 
             <PayoutScalingSection lang={lang} defaultSize={size} />
 
-            <CompetitionAndAffiliateSection
-              lang={lang}
-              siteConfig={siteConfig}
-              freeTrialClaimed={freeTrialClaimed}
-              claimingTrial={claimingTrial}
-              onJoinCompetition={() => {
-                if (siteConfig.allowFreeTrial && !freeTrialClaimed) {
-                  void handleClaimFreeTrial();
-                } else {
-                  handleOpenPortal('terminal');
-                }
-              }}
-              onOpenAffiliatePortal={() => handleOpenPortal('billing')}
-            />
-
-            <ProofAndPayouts lang={lang} initialCertQuery={certLookupParam} />
+            <ProofAndPayouts lang={lang} />
 
             <FaqAndFooter
               lang={lang}
-              siteConfig={siteConfig}
               onNavigateSection={scrollToSection}
-              onOpenPortal={() => handleOpenPortal('terminal')}
+              onOpenPortal={handleOpenPortal}
             />
           </>
         )}
@@ -460,7 +372,6 @@ export default function App() {
             <TraderPortal
               lang={lang}
               user={user}
-              siteConfig={siteConfig}
               accounts={displayedAccounts}
               orders={liveOrders}
               payouts={livePayouts}
@@ -468,7 +379,6 @@ export default function App() {
               activeAccountId={activeAccountId}
               freeTrialClaimed={freeTrialClaimed}
               claimingTrial={claimingTrial}
-              defaultTab={portalDefaultTab}
               onSignIn={() => void handleSignIn()}
               onSelectAccount={setActiveAccountId}
               onUpdateLocalAccount={handleUpdateDemoAccount}
@@ -483,7 +393,6 @@ export default function App() {
         {viewMode === 'admin' && isAdmin && (
           <AdminPanel
             lang={lang}
-            siteConfig={siteConfig}
             onBackToOverview={() => setViewMode('landing')}
           />
         )}
@@ -493,7 +402,6 @@ export default function App() {
         isOpen={checkoutOpen}
         lang={lang}
         user={user}
-        siteConfig={siteConfig}
         program={program}
         size={size}
         platform={platform}
@@ -503,10 +411,7 @@ export default function App() {
         onSignIn={handleSignIn}
         onClose={() => setCheckoutOpen(false)}
         onOrderComplete={handleOrderComplete}
-        existingReferences={liveOrders.map((o) => o.gatewayReference)}
       />
-
-      <OfflineIndicator lang={lang} />
     </div>
   );
 }
